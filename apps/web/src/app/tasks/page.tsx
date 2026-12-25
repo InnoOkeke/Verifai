@@ -4,8 +4,19 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
-import { Plus, Wallet, LogOut, ArrowRight, AlertTriangle, Fingerprint } from "lucide-react";
+import {
+  Plus,
+  Wallet,
+  LogOut,
+  ArrowRight,
+  AlertTriangle,
+  Fingerprint,
+  Building2,
+  Briefcase,
+  ShieldCheck,
+} from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
+import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
 import {
   apiFetch,
   type OracleSnapshot,
@@ -17,6 +28,42 @@ import { connectStellarWallet } from "@/lib/stellarWallet";
 import { createPasskeySmartAccount } from "@/lib/smartAccount";
 import { getVerticalMeta, YC_VERTICALS, type TaskVerticalId } from "@/lib/verticals";
 
+type WorkerTab = "available" | "my_jobs";
+type BusinessTab = "all" | "open" | "needs_funding" | "in_review" | "completed";
+
+const getNextActionBadge = (
+  task: ReconciliationTask,
+  isBusiness: boolean
+): { label: string; tone: "emerald" | "amber" | "sky" | "zinc" } => {
+  if (task.status === "completed" || task.status === "resolved") {
+    return { label: "Settled on Soroban", tone: "emerald" };
+  }
+  if (task.status === "disputed") {
+    return { label: "In Dispute Arbitration", tone: "amber" };
+  }
+  if (task.status === "in_review") {
+    return isBusiness
+      ? { label: "Deliverable Ready for Review", tone: "amber" }
+      : { label: "Awaiting Business Approval", tone: "sky" };
+  }
+  if (task.status === "approved") {
+    return isBusiness
+      ? { label: "Approved. Release Funds", tone: "emerald" }
+      : { label: "Approved. Payout Pending", tone: "emerald" };
+  }
+  if (task.status === "escrow_funded") {
+    return { label: "Escrow Locked. In Progress", tone: "emerald" };
+  }
+  if (task.status === "claimed" || task.status === "escrow_deployed") {
+    return isBusiness
+      ? { label: "Worker Claimed. Lock Escrow", tone: "amber" }
+      : { label: "Claimed. Awaiting Escrow Lock", tone: "amber" };
+  }
+  return isBusiness
+    ? { label: "Open in Worker Queue", tone: "sky" }
+    : { label: "Available to Claim", tone: "sky" };
+};
+
 const TasksPage = (): React.JSX.Element => {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
@@ -26,6 +73,8 @@ const TasksPage = (): React.JSX.Element => {
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState<boolean>(false);
   const [filterVertical, setFilterVertical] = useState<string>("all");
+  const [workerTab, setWorkerTab] = useState<WorkerTab>("available");
+  const [businessTab, setBusinessTab] = useState<BusinessTab>("all");
 
   const [title, setTitle] = useState<string>("");
   const [vertical, setVertical] = useState<TaskVerticalId>("insurance_claims");
@@ -143,7 +192,7 @@ const TasksPage = (): React.JSX.Element => {
       setShowCreate(false);
       router.push(`/tasks/${res.task.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create task");
+      setError(err instanceof Error ? err.message : "Failed to create work order");
     } finally {
       setSubmitting(false);
     }
@@ -154,7 +203,7 @@ const TasksPage = (): React.JSX.Element => {
     router.replace("/login");
   };
 
-  if (loading) {
+  if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-zinc-400">
         Loading Verifai workspace...
@@ -162,24 +211,93 @@ const TasksPage = (): React.JSX.Element => {
     );
   }
 
+  const isBusiness = user.defaultRole === "business";
   const selectedVerticalMeta = getVerticalMeta(vertical);
+
+  const workerAvailableTasks = tasks.filter((t) => !t.workerId && t.status === "open");
+  const workerMyTasks = tasks.filter((t) => t.workerId === user.id);
+  const workerActiveTasks = workerMyTasks.filter(
+    (t) => t.status !== "completed" && t.status !== "resolved"
+  );
+  const workerCompletedTasks = workerMyTasks.filter(
+    (t) => t.status === "completed" || t.status === "resolved"
+  );
+  const workerTotalEarned = workerCompletedTasks.reduce(
+    (acc, t) => acc + Number(t.bountyUsdc || 0),
+    0
+  );
+
+  const businessNeedsAction = tasks.filter(
+    (t) =>
+      t.status === "claimed" ||
+      t.status === "escrow_deployed" ||
+      t.status === "in_review" ||
+      t.status === "approved"
+  );
+  const businessCompleted = tasks.filter(
+    (t) => t.status === "completed" || t.status === "resolved"
+  );
+  const businessTotalVolume = tasks.reduce((acc, t) => acc + Number(t.bountyUsdc || 0), 0);
+
+  const roleScopedTasks = isBusiness
+    ? tasks.filter((t) => {
+        if (businessTab === "open") return t.status === "open";
+        if (businessTab === "needs_funding") {
+          return t.status === "claimed" || t.status === "escrow_deployed";
+        }
+        if (businessTab === "in_review") {
+          return t.status === "in_review" || t.status === "approved";
+        }
+        if (businessTab === "completed") {
+          return t.status === "completed" || t.status === "resolved";
+        }
+        return true;
+      })
+    : workerTab === "available"
+      ? workerAvailableTasks
+      : workerMyTasks;
+
   const filteredTasks =
     filterVertical === "all"
-      ? tasks
-      : tasks.filter((t) => t.vertical === filterVertical);
+      ? roleScopedTasks
+      : roleScopedTasks.filter((t) => t.vertical === filterVertical);
+
+  const explorerNet =
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "public" : "testnet";
 
   return (
     <div className="min-h-screen flex flex-col bg-verifai-grid">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#070a0f]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-20 border-b border-zinc-800 bg-[#070a0f]/95 backdrop-blur-xl">
         <div className="mx-auto max-w-6xl px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/">
-            <VerifaiLogo size="sm" />
-          </Link>
+          <div className="flex items-center gap-3">
+            <Link href="/">
+              <VerifaiLogo size="sm" />
+            </Link>
+            <span
+              className={clsx(
+                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide",
+                {
+                  "border-emerald-500/40 bg-emerald-500/10 text-emerald-300": isBusiness,
+                  "border-sky-500/40 bg-sky-500/10 text-sky-300": !isBusiness,
+                }
+              )}
+            >
+              {isBusiness ? (
+                <>
+                  <Building2 className="h-3.5 w-3.5" /> Business Console
+                </>
+              ) : (
+                <>
+                  <Briefcase className="h-3.5 w-3.5" /> Worker Console
+                </>
+              )}
+            </span>
+          </div>
 
           <div className="flex items-center gap-3 text-xs">
-            {user?.smartAccountId ? (
+            {user.smartAccountId ? (
               <a
-                href={`https://stellar.expert/explorer/${process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "public" : "testnet"}/contract/${user.smartAccountId}`}
+                href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 font-mono text-sky-300 hover:bg-sky-500/20"
@@ -199,7 +317,7 @@ const TasksPage = (): React.JSX.Element => {
                 {passkeyBusy ? "Deploying..." : "Create Passkey Account"}
               </button>
             )}
-            {user?.stellarAddress ? (
+            {user.stellarAddress ? (
               <button
                 type="button"
                 onClick={() => void handleBindWallet()}
@@ -217,13 +335,15 @@ const TasksPage = (): React.JSX.Element => {
                 <Wallet className="h-3.5 w-3.5" /> Connect Stellar Wallet
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400"
-            >
-              <Plus className="h-3.5 w-3.5" /> New Expert Task
-            </button>
+            {isBusiness && (
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400"
+              >
+                <Plus className="h-3.5 w-3.5" /> New Work Order
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleLogout()}
@@ -236,9 +356,9 @@ const TasksPage = (): React.JSX.Element => {
         </div>
       </header>
 
-      <main className="flex-1 mx-auto max-w-6xl px-6 py-10 w-full">
+      <main className="flex-1 mx-auto max-w-6xl px-6 py-10 w-full space-y-6">
         {oracleRates && (
-          <div className="mb-6 rounded-xl border border-zinc-800 bg-[#0c111b] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="font-semibold text-emerald-400">
               Live Reflector SEP-40 Oracle (On-Chain Soroban):
             </span>
@@ -256,22 +376,124 @@ const TasksPage = (): React.JSX.Element => {
           </div>
         )}
 
-        <div className="mb-6">
-          <h1 className="font-display text-2xl font-bold text-zinc-50">
-            AI-Guided Specialist Work Queue
-          </h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Claim a verified task across insurance claims, medical billing, taxes, benefits,
-            immigration, M&amp;A, supply chain, or global trade, and get paid in Stellar USDC.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl font-bold text-zinc-50">
+              {isBusiness ? "Company Work Orders & Escrow" : "Verified Specialist Work Queue"}
+            </h1>
+            <p className="text-sm text-zinc-400 mt-1">
+              {isBusiness
+                ? "Post private operational datasets, lock non-custodial Stellar escrow bounties, and approve ZK-verified deliverables. Other companies cannot view your orders."
+                : "Claim open work orders across claims, medical billing, taxes, benefits, immigration, M&A, supply chain, and global trade. Client records unlock upon claim."}
+            </p>
+          </div>
+          <div className="text-xs text-zinc-400 shrink-0">
+            Signed in as <span className="text-zinc-100 font-medium">{user.name}</span>
+          </div>
         </div>
 
-        <div className="mb-6 flex flex-wrap items-center gap-2 text-xs">
+        {isBusiness ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <SummaryStat label="Company Work Orders" value={String(tasks.length)} />
+            <SummaryStat
+              label="Total Escrow Volume"
+              value={`$${businessTotalVolume.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              accent="emerald"
+            />
+            <SummaryStat
+              label="Needs Action"
+              value={String(businessNeedsAction.length)}
+              accent={businessNeedsAction.length > 0 ? "amber" : "default"}
+            />
+            <SummaryStat label="Settled Payouts" value={String(businessCompleted.length)} />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <SummaryStat
+              label="Available Queue"
+              value={String(workerAvailableTasks.length)}
+              accent="sky"
+            />
+            <SummaryStat label="My Active Jobs" value={String(workerActiveTasks.length)} />
+            <SummaryStat label="Completed Jobs" value={String(workerCompletedTasks.length)} />
+            <SummaryStat
+              label="Total Earned"
+              value={`$${workerTotalEarned.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              accent="emerald"
+            />
+          </div>
+        )}
+
+        {isBusiness ? (
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-4 text-xs">
+            {(
+              [
+                { id: "all", label: `All Orders (${tasks.length})` },
+                {
+                  id: "open",
+                  label: `Open (${tasks.filter((t) => t.status === "open").length})`,
+                },
+                {
+                  id: "needs_funding",
+                  label: `Needs Escrow Lock (${tasks.filter((t) => t.status === "claimed" || t.status === "escrow_deployed").length})`,
+                },
+                {
+                  id: "in_review",
+                  label: `Ready for Review (${tasks.filter((t) => t.status === "in_review" || t.status === "approved").length})`,
+                },
+                { id: "completed", label: `Settled (${businessCompleted.length})` },
+              ] as Array<{ id: BusinessTab; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setBusinessTab(tab.id)}
+                className={clsx("rounded-lg px-3.5 py-2 font-medium border transition-colors", {
+                  "bg-emerald-500 text-zinc-950 border-emerald-500 font-semibold":
+                    businessTab === tab.id,
+                  "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
+                    businessTab !== tab.id,
+                })}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-4 text-xs">
+            <button
+              type="button"
+              onClick={() => setWorkerTab("available")}
+              className={clsx("rounded-lg px-4 py-2 font-medium border transition-colors", {
+                "bg-sky-500 text-zinc-950 border-sky-500 font-semibold":
+                  workerTab === "available",
+                "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
+                  workerTab !== "available",
+              })}
+            >
+              Available Work Queue ({workerAvailableTasks.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkerTab("my_jobs")}
+              className={clsx("rounded-lg px-4 py-2 font-medium border transition-colors", {
+                "bg-emerald-500 text-zinc-950 border-emerald-500 font-semibold":
+                  workerTab === "my_jobs",
+                "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
+                  workerTab !== "my_jobs",
+              })}
+            >
+              My Jobs ({workerMyTasks.length})
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
             onClick={() => setFilterVertical("all")}
             className={clsx("rounded-lg px-3 py-1.5 font-medium border transition-colors", {
-              "bg-emerald-500 text-zinc-950 border-emerald-500 font-semibold":
+              "bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold":
                 filterVertical === "all",
               "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
                 filterVertical !== "all",
@@ -285,7 +507,7 @@ const TasksPage = (): React.JSX.Element => {
               type="button"
               onClick={() => setFilterVertical(v.id)}
               className={clsx("rounded-lg px-3 py-1.5 font-medium border transition-colors", {
-                "bg-emerald-500 text-zinc-950 border-emerald-500 font-semibold":
+                "bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold":
                   filterVertical === v.id,
                 "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
                   filterVertical !== v.id,
@@ -297,30 +519,42 @@ const TasksPage = (): React.JSX.Element => {
         </div>
 
         {error && (
-          <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/10 p-3.5 text-xs text-red-300">
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3.5 text-xs text-red-300">
             {error}
           </div>
         )}
 
         {filteredTasks.length === 0 ? (
           <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-12 text-center">
-            <h2 className="text-lg font-semibold text-zinc-100">No tasks in this vertical yet</h2>
-            <p className="mt-2 text-sm text-zinc-400">
-              Post documents or CSV/JSON schedules to automatically flag variances and lock a USDC
-              escrow bounty.
+            <h2 className="text-lg font-semibold text-zinc-100">
+              {isBusiness
+                ? "No company work orders match this filter"
+                : workerTab === "available"
+                  ? "No open work orders available in this vertical"
+                  : "You have not claimed any jobs yet"}
+            </h2>
+            <p className="mt-2 text-sm text-zinc-400 max-w-lg mx-auto">
+              {isBusiness
+                ? "Create a new work order with your primary and ledger files to flag variances automatically and lock a Stellar escrow bounty."
+                : workerTab === "available"
+                  ? "Businesses publish new insurance, medical billing, tax, and global trade work orders here. Check back shortly or switch verticals."
+                  : "Open the Available Work Queue to claim a work order and start earning verified Stellar payouts."}
             </p>
-            <button
-              type="button"
-              onClick={() => setShowCreate(true)}
-              className="mt-6 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400"
-            >
-              <Plus className="h-4 w-4" /> Create First Task
-            </button>
+            {isBusiness && (
+              <button
+                type="button"
+                onClick={() => setShowCreate(true)}
+                className="mt-6 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400"
+              >
+                <Plus className="h-4 w-4" /> Create First Work Order
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {filteredTasks.map((taskItem) => {
               const vMeta = getVerticalMeta(taskItem.vertical);
+              const badge = getNextActionBadge(taskItem, isBusiness);
               return (
                 <Link
                   key={taskItem.id}
@@ -329,15 +563,28 @@ const TasksPage = (): React.JSX.Element => {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
                           {vMeta.label}
                         </span>
-                        <span className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300 capitalize">
-                          {taskItem.status.replace(/_/g, " ")}
+                        <span
+                          className={clsx(
+                            "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                            {
+                              "border-emerald-500/30 bg-emerald-500/10 text-emerald-300":
+                                badge.tone === "emerald",
+                              "border-amber-500/30 bg-amber-500/10 text-amber-300":
+                                badge.tone === "amber",
+                              "border-sky-500/30 bg-sky-500/10 text-sky-300":
+                                badge.tone === "sky",
+                              "border-zinc-700 bg-zinc-800 text-zinc-300": badge.tone === "zinc",
+                            }
+                          )}
+                        >
+                          {badge.label}
                         </span>
                       </div>
-                      <span className="font-mono text-sm font-bold text-emerald-400">
+                      <span className="font-mono text-sm font-bold text-emerald-400 shrink-0">
                         {taskItem.bountyUsdc} {taskItem.bountyAsset || "USDC"}
                       </span>
                     </div>
@@ -349,14 +596,19 @@ const TasksPage = (): React.JSX.Element => {
                     </p>
                   </div>
 
-                  <div className="mt-5 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
+                  <div className="mt-5 pt-4 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
                     <span className="inline-flex items-center gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
                       {taskItem.reconciliationSummary.discrepancies.length} flags (variance{" "}
                       {taskItem.reconciliationSummary.netVariance})
                     </span>
                     <span className="inline-flex items-center gap-1 text-zinc-200 font-medium">
-                      Open <ArrowRight className="h-3.5 w-3.5" />
+                      {isBusiness
+                        ? "Manage Order"
+                        : taskItem.workerId === user.id
+                          ? "Continue Job"
+                          : "Inspect & Claim"}{" "}
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </span>
                   </div>
                 </Link>
@@ -364,13 +616,30 @@ const TasksPage = (): React.JSX.Element => {
             })}
           </div>
         )}
+
+        {isBusiness && (
+          <div className="pt-4">
+            <StellarTreasuryPanel userStellarAddress={user.stellarAddress} defaultAmount="100" />
+          </div>
+        )}
+
+        {!isBusiness && (
+          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex items-center gap-3 text-xs text-zinc-400">
+            <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+            <span>
+              Confidentiality Policy: Client financial, medical, and legal records stay redacted
+              until you claim a work order. Payouts settle directly to your Stellar wallet through
+              non-custodial Trustless Work escrow.
+            </span>
+          </div>
+        )}
       </main>
 
-      {showCreate && (
+      {isBusiness && showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 py-6 overflow-y-auto">
           <div className="w-full max-w-2xl rounded-xl border border-zinc-800 bg-zinc-900 p-6 my-auto">
             <h2 className="text-lg font-semibold text-zinc-100">
-              Create AI-Guided Expert Task
+              Create B2B Work Order
             </h2>
             <form onSubmit={(e) => void handleCreateTask(e)} className="mt-4 space-y-4">
               <div>
@@ -392,7 +661,9 @@ const TasksPage = (): React.JSX.Element => {
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">Task Title</label>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Work Order Title
+                  </label>
                   <input
                     type="text"
                     required
@@ -512,13 +783,41 @@ const TasksPage = (): React.JSX.Element => {
                   disabled={submitting}
                   className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
-                  {submitting ? "Parsing & Reconciling..." : "Create Task"}
+                  {submitting ? "Parsing & Reconciling..." : "Publish Work Order"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+interface SummaryStatProps {
+  label: string;
+  value: string;
+  accent?: "default" | "emerald" | "amber" | "sky";
+}
+
+const SummaryStat = ({
+  label,
+  value,
+  accent = "default",
+}: SummaryStatProps): React.JSX.Element => {
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4">
+      <div className="text-[11px] font-medium text-zinc-400">{label}</div>
+      <div
+        className={clsx("mt-1 font-mono text-xl font-bold", {
+          "text-zinc-100": accent === "default",
+          "text-emerald-400": accent === "emerald",
+          "text-amber-400": accent === "amber",
+          "text-sky-400": accent === "sky",
+        })}
+      >
+        {value}
+      </div>
     </div>
   );
 };

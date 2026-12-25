@@ -86,8 +86,10 @@ export async function copilotRoutes(app: FastifyInstance): Promise<void> {
     if (!task) {
       return reply.code(404).send({ error: "Task not found" });
     }
-    if (task.workerId !== user.id && task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Forbidden" });
+    if (user.defaultRole !== "worker" || task.workerId !== user.id) {
+      return reply.code(403).send({
+        error: "Only the assigned Worker can run the x402 AI verification audit",
+      });
     }
 
     const expectedMemo = `x402-${task.id.slice(0, 8)}`;

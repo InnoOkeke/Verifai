@@ -63,8 +63,8 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (!task) return reply.code(404).send({ error: "Task not found" });
-    if (task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Only the task creator can deploy the escrow" });
+    if (user.defaultRole !== "business" || task.creatorId !== user.id) {
+      return reply.code(403).send({ error: "Only the owning Business account can deploy the escrow" });
     }
     if (!task.workerId) {
       return reply.code(400).send({ error: "A worker must claim the task before deploying escrow" });
@@ -119,8 +119,8 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
     if (!task || !task.escrowContractId) {
       return reply.code(400).send({ error: "Escrow contract must be deployed first" });
     }
-    if (task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Only the task creator can fund the escrow" });
+    if (user.defaultRole !== "business" || task.creatorId !== user.id) {
+      return reply.code(403).send({ error: "Only the owning Business account can fund the escrow" });
     }
 
     const twRes = await fundSingleReleaseEscrow({
@@ -148,8 +148,8 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
     if (!task || !task.escrowContractId) {
       return reply.code(400).send({ error: "Escrow contract not found" });
     }
-    if (task.workerId !== user.id) {
-      return reply.code(403).send({ error: "Only the assigned worker can submit completion" });
+    if (user.defaultRole !== "worker" || task.workerId !== user.id) {
+      return reply.code(403).send({ error: "Only the assigned Worker can submit completion" });
     }
     if (!task.reportHash) {
       return reply
@@ -182,8 +182,8 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
     if (!task || !task.escrowContractId) {
       return reply.code(400).send({ error: "Escrow contract not found" });
     }
-    if (task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Only the task creator can approve" });
+    if (user.defaultRole !== "business" || task.creatorId !== user.id) {
+      return reply.code(403).send({ error: "Only the owning Business account can approve" });
     }
 
     const twRes = await approveMilestone({
@@ -210,8 +210,8 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
     if (!task || !task.escrowContractId) {
       return reply.code(400).send({ error: "Escrow contract not found" });
     }
-    if (task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Only the task creator can release funds" });
+    if (user.defaultRole !== "business" || task.creatorId !== user.id) {
+      return reply.code(403).send({ error: "Only the owning Business account can release funds" });
     }
 
     const twRes = await releaseSingleReleaseFunds({
@@ -267,8 +267,40 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (!task) return reply.code(404).send({ error: "Task not found" });
-    if (task.creatorId !== user.id && task.workerId !== user.id) {
+
+    const isOwnerBusiness = user.defaultRole === "business" && task.creatorId === user.id;
+    const isAssignedWorker = user.defaultRole === "worker" && task.workerId === user.id;
+    const isDisputeResolver = Boolean(
+      user.stellarAddress && user.stellarAddress === config.VERIFAI_DISPUTE_RESOLVER_ADDRESS
+    );
+
+    const businessOnlyTransitions = new Set([
+      "escrow_deployed",
+      "escrow_funded",
+      "approved",
+      "completed",
+    ]);
+    if (businessOnlyTransitions.has(parsed.data.nextStatus) && !isOwnerBusiness) {
+      return reply
+        .code(403)
+        .send({ error: "Only the owning Business account can confirm this escrow transition" });
+    }
+    if (parsed.data.nextStatus === "in_review" && !isAssignedWorker) {
+      return reply
+        .code(403)
+        .send({ error: "Only the assigned Worker can confirm milestone submission" });
+    }
+    if (
+      parsed.data.nextStatus === "disputed" &&
+      !isOwnerBusiness &&
+      !isAssignedWorker
+    ) {
       return reply.code(403).send({ error: "Forbidden" });
+    }
+    if (parsed.data.nextStatus === "resolved" && !isDisputeResolver) {
+      return reply
+        .code(403)
+        .send({ error: "Only the designated Dispute Resolver can confirm dispute resolution" });
     }
 
     const contractId = parsed.data.contractId || task.escrowContractId;

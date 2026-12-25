@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { copilotMessages, reconciliationTasks, verifaiUsers } from "../db/schema.js";
@@ -43,6 +43,14 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(request, reply);
     if (!user) return;
 
+    const whereClause =
+      user.defaultRole === "business"
+        ? eq(reconciliationTasks.creatorId, user.id)
+        : or(
+            eq(reconciliationTasks.status, "open"),
+            eq(reconciliationTasks.workerId, user.id)
+          );
+
     const rows = await db
       .select({
         id: reconciliationTasks.id,
@@ -60,6 +68,7 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
         createdAt: reconciliationTasks.createdAt,
       })
       .from(reconciliationTasks)
+      .where(whereClause)
       .orderBy(desc(reconciliationTasks.createdAt));
 
     return reply.send({ tasks: rows });
@@ -68,6 +77,12 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/tasks", async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
+
+    if (user.defaultRole !== "business") {
+      return reply
+        .code(403)
+        .send({ error: "Only Business accounts can create work orders" });
+    }
 
     const parsed = createTaskSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -136,6 +151,19 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: "Task not found" });
     }
 
+    const isOwnerBusiness = user.defaultRole === "business" && task.creatorId === user.id;
+    const isAssignedWorker = user.defaultRole === "worker" && task.workerId === user.id;
+    const isPreviewingOpenTask = user.defaultRole === "worker" && !task.workerId && task.status === "open";
+
+    if (!isOwnerBusiness && !isAssignedWorker && !isPreviewingOpenTask) {
+      return reply.code(403).send({
+        error:
+          user.defaultRole === "business"
+            ? "Access denied. This work order belongs to another business."
+            : "Access denied. This task is assigned to another worker.",
+      });
+    }
+
     const [creator] = await db
       .select({
         id: verifaiUsers.id,
@@ -167,18 +195,41 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       worker = w ?? null;
     }
 
+    if (isPreviewingOpenTask) {
+      const redactedTask = {
+        ...task,
+        invoiceData: [],
+        ledgerData: [],
+        reconciliationSummary: {
+          ...task.reconciliationSummary,
+          discrepancies: task.reconciliationSummary.discrepancies.map((d) => ({
+            id: d.id,
+            type: d.type,
+            severity: d.severity,
+            explanation: "Sensitive client record redacted until you claim this work order.",
+            resolved: d.resolved,
+          })),
+        },
+      };
+      return reply.send({ task: redactedTask, creator, worker, messages: [], redacted: true });
+    }
+
     const messages = await db
       .select()
       .from(copilotMessages)
       .where(eq(copilotMessages.taskId, id))
       .orderBy(asc(copilotMessages.createdAt));
 
-    return reply.send({ task, creator, worker, messages });
+    return reply.send({ task, creator, worker, messages, redacted: false });
   });
 
   app.post("/v1/tasks/:id/claim", async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
+
+    if (user.defaultRole !== "worker") {
+      return reply.code(403).send({ error: "Only Worker accounts can claim tasks" });
+    }
 
     if (!user.stellarAddress && !user.smartAccountId) {
       return reply
@@ -235,8 +286,10 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
     if (!task) {
       return reply.code(404).send({ error: "Task not found" });
     }
-    if (task.workerId !== user.id && task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Only the assigned worker or creator can update this task" });
+    if (user.defaultRole !== "worker" || task.workerId !== user.id) {
+      return reply.code(403).send({
+        error: "Only the assigned Worker can update execution checklist and discrepancy resolutions",
+      });
     }
 
     const nextChecklist = parsed.data.checklist ?? task.checklist;

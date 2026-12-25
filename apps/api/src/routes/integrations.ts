@@ -102,8 +102,10 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (!task) return reply.code(404).send({ error: "Task not found" });
-    if (task.workerId !== user.id && task.creatorId !== user.id) {
-      return reply.code(403).send({ error: "Forbidden" });
+    if (user.defaultRole !== "worker" || task.workerId !== user.id) {
+      return reply
+        .code(403)
+        .send({ error: "Only the assigned Worker can mint a Noir ZK compliance proof" });
     }
     if (!task.reportHash) {
       return reply
@@ -148,6 +150,9 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
 
     if (!task || !task.zkProof) {
       return reply.code(404).send({ error: "No ZK compliance proof found for this task" });
+    }
+    if (task.creatorId !== user.id && task.workerId !== user.id) {
+      return reply.code(403).send({ error: "Forbidden" });
     }
 
     const result = verifyZkComplianceProof(task.zkProof, task.id);

@@ -68,6 +68,7 @@ interface TaskDetailResponse {
   creator: TaskParticipant | null;
   worker: TaskParticipant | null;
   messages: CopilotMessage[];
+  redacted?: boolean;
 }
 
 interface X402ChallengePayload {
@@ -662,9 +663,12 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     );
   }
 
-  const { task, creator, worker, messages } = detail;
-  const isCreator = user.id === task.creatorId;
-  const isWorker = user.id === task.workerId;
+  const { task, creator, worker, messages, redacted } = detail;
+  const isBusinessUser = user.defaultRole === "business";
+  const isWorkerUser = user.defaultRole === "worker";
+  const isCreator = isBusinessUser && user.id === task.creatorId;
+  const isWorker = isWorkerUser && user.id === task.workerId;
+  const isPreviewingOpenTask = Boolean(redacted && isWorkerUser && !task.workerId);
   const isDisputeResolver = Boolean(
     escrowConfig &&
       user.stellarAddress &&
@@ -720,6 +724,29 @@ const TaskWorkspacePage = (): React.JSX.Element => {
           </div>
         )}
 
+        {isPreviewingOpenTask && (
+          <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+            <div className="space-y-1">
+              <div className="font-semibold text-sky-300">
+                Confidential B2B Preview Mode
+              </div>
+              <p className="text-zinc-300">
+                Raw client records, line-item discrepancies, and the AI Copilot are redacted until
+                you claim this work order. Once claimed, the Business locks the {task.bountyUsdc}{" "}
+                {task.bountyAsset || "USDC"} bounty in Trustless Work escrow on Soroban.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busyAction === "claim"}
+              onClick={() => void handleClaimTask()}
+              className="shrink-0 rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {busyAction === "claim" ? "Claiming..." : "Accept & Claim Work Order"}
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <MetricCard
             label="Invoice Total"
@@ -760,7 +787,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                         <span className="inline-flex items-center gap-1 font-semibold uppercase text-[10px] text-amber-300">
                           <AlertTriangle className="h-3 w-3" /> {disc.type.replace(/_/g, " ")}
                         </span>
-                        {(isWorker || isCreator) && (
+                        {isWorker && (
                           <button
                             type="button"
                             onClick={() => void handleResolveDiscrepancy(disc.id, !disc.resolved)}
@@ -778,14 +805,27 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
 
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-zinc-100">Acceptance Checklist</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-zinc-100">Acceptance Checklist</h2>
+                {!isWorker && (
+                  <span className="text-[10px] font-medium uppercase text-zinc-500">
+                    Read-Only
+                  </span>
+                )}
+              </div>
               <div className="space-y-2">
                 {task.checklist.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => void handleToggleChecklist(item.id)}
-                    className="w-full flex items-start gap-2.5 text-left text-xs text-zinc-200 hover:text-white"
+                    disabled={!isWorker}
+                    onClick={() => {
+                      if (isWorker) void handleToggleChecklist(item.id);
+                    }}
+                    className={clsx("w-full flex items-start gap-2.5 text-left text-xs text-zinc-200", {
+                      "hover:text-white cursor-pointer": isWorker,
+                      "cursor-default opacity-90": !isWorker,
+                    })}
                   >
                     {item.completed ? (
                       <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -811,15 +851,17 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                 <Bot className="h-4 w-4 text-sky-400" />
                 <span>Verifai AI Copilot</span>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleVerifyX402()}
-                disabled={busyAction === "x402" || (!isWorker && !isCreator)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
-              >
-                <FileCheck className="h-3.5 w-3.5" />
-                {busyAction === "x402" ? "Verifying..." : "x402 Audit Report"}
-              </button>
+              {isWorker && (
+                <button
+                  type="button"
+                  onClick={() => void handleVerifyX402()}
+                  disabled={busyAction === "x402"}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
+                >
+                  <FileCheck className="h-3.5 w-3.5" />
+                  {busyAction === "x402" ? "Verifying..." : "x402 Audit Report"}
+                </button>
+              )}
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-3 pr-1">
@@ -855,15 +897,19 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                       Verified Audit Report (SHA-256: {task.reportHash?.slice(0, 12)}...)
                     </span>
                     {!task.zkProof ? (
-                      <button
-                        type="button"
-                        disabled={busyAction === "zk"}
-                        onClick={() => void handleGenerateZkProof()}
-                        className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        {busyAction === "zk" ? "Proving..." : "Mint Noir ZK Proof"}
-                      </button>
+                      isWorker ? (
+                        <button
+                          type="button"
+                          disabled={busyAction === "zk"}
+                          onClick={() => void handleGenerateZkProof()}
+                          className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          {busyAction === "zk" ? "Proving..." : "Mint Noir ZK Proof"}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-zinc-400">Awaiting Worker ZK Proof</span>
+                      )
                     ) : (
                       <button
                         type="button"
@@ -888,25 +934,27 @@ const TaskWorkspacePage = (): React.JSX.Element => {
               )}
             </div>
 
-            <form
-              onSubmit={(e) => void handleAskCopilot(e)}
-              className="mt-3 pt-3 border-t border-zinc-800 flex gap-2"
-            >
-              <input
-                type="text"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask Copilot about an invoice or variance..."
-                className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={asking}
-                className="rounded-lg bg-sky-500 px-3 py-2 text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+            {!isPreviewingOpenTask && (
+              <form
+                onSubmit={(e) => void handleAskCopilot(e)}
+                className="mt-3 pt-3 border-t border-zinc-800 flex gap-2"
               >
-                <Send className="h-3.5 w-3.5" />
-              </button>
-            </form>
+                <input
+                  type="text"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Ask Copilot about an invoice or variance..."
+                  className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={asking}
+                  className="rounded-lg bg-sky-500 px-3 py-2 text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
           </div>
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-4">
@@ -1000,12 +1048,28 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
 
             <div className="pt-3 border-t border-zinc-800 space-y-2.5">
-              {!task.workerId && !isCreator && (
+              {!task.workerId && isWorkerUser && (
                 <EscrowActionButton
-                  label="1. Claim Reconciliation Task"
+                  label="1. Claim Work Order"
                   loading={busyAction === "claim"}
                   onClick={() => void handleClaimTask()}
                 />
+              )}
+
+              {isCreator && !task.workerId && (
+                <div className="rounded-lg border border-zinc-800 bg-[#070a0f] p-3 text-xs text-zinc-400">
+                  Published to the Worker Queue. Once a verified Worker claims this order, you will
+                  deploy and lock {task.bountyUsdc} {task.bountyAsset || "USDC"} in Trustless Work
+                  escrow.
+                </div>
+              )}
+
+              {isWorker && !task.escrowContractId && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  Waiting for the Business to deploy and fund the Soroban escrow contract before
+                  final milestone submission. You can review discrepancies and prepare your audit
+                  report now.
+                </div>
               )}
 
               {isCreator && task.workerId && !task.escrowContractId && (
