@@ -12,12 +12,13 @@ import {
   Fingerprint,
   Building2,
   Briefcase,
-  ShieldCheck,
   Search,
   X,
   Copy,
   Check,
   RefreshCw,
+  ArrowDownLeft,
+  ExternalLink,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
@@ -41,32 +42,32 @@ const getNextActionBadge = (
   isBusiness: boolean
 ): { label: string; tone: "emerald" | "amber" | "sky" | "zinc" } => {
   if (task.status === "completed" || task.status === "resolved") {
-    return { label: "Settled on Soroban", tone: "emerald" };
+    return { label: "Settled", tone: "emerald" };
   }
   if (task.status === "disputed") {
-    return { label: "In Dispute Arbitration", tone: "amber" };
+    return { label: "Disputed", tone: "amber" };
   }
   if (task.status === "in_review") {
     return isBusiness
-      ? { label: "Deliverable Ready for Review", tone: "amber" }
-      : { label: "Awaiting Business Approval", tone: "sky" };
+      ? { label: "Ready for Review", tone: "amber" }
+      : { label: "In Review", tone: "sky" };
   }
   if (task.status === "approved") {
     return isBusiness
-      ? { label: "Approved. Release Funds", tone: "emerald" }
-      : { label: "Approved. Payout Pending", tone: "emerald" };
+      ? { label: "Release Funds", tone: "emerald" }
+      : { label: "Approved", tone: "emerald" };
   }
   if (task.status === "escrow_funded") {
-    return { label: "Escrow Locked. In Progress", tone: "emerald" };
+    return { label: "Escrow Locked", tone: "emerald" };
   }
   if (task.status === "claimed" || task.status === "escrow_deployed") {
     return isBusiness
-      ? { label: "Worker Claimed. Lock Escrow", tone: "amber" }
-      : { label: "Claimed. Awaiting Escrow Lock", tone: "amber" };
+      ? { label: "Lock Escrow", tone: "amber" }
+      : { label: "Awaiting Escrow", tone: "amber" };
   }
   return isBusiness
-    ? { label: "Open in Worker Queue", tone: "sky" }
-    : { label: "Available to Claim", tone: "sky" };
+    ? { label: "Open", tone: "sky" }
+    : { label: "Available", tone: "sky" };
 };
 
 const TasksPage = (): React.JSX.Element => {
@@ -77,6 +78,7 @@ const TasksPage = (): React.JSX.Element => {
   const [balances, setBalances] = useState<SmartAccountBalancesResponse | null>(null);
   const [copiedAddr, setCopiedAddr] = useState<boolean>(false);
   const [refreshingBal, setRefreshingBal] = useState<boolean>(false);
+  const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState<boolean>(false);
@@ -226,7 +228,7 @@ const TasksPage = (): React.JSX.Element => {
   if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-zinc-400">
-        Loading Verifai workspace...
+        Loading Verifai...
       </div>
     );
   }
@@ -257,7 +259,6 @@ const TasksPage = (): React.JSX.Element => {
   const businessCompleted = tasks.filter(
     (t) => t.status === "completed" || t.status === "resolved"
   );
-  const businessTotalVolume = tasks.reduce((acc, t) => acc + Number(t.bountyUsdc || 0), 0);
 
   const roleScopedTasks = isBusiness
     ? tasks.filter((t) => {
@@ -294,160 +295,72 @@ const TasksPage = (): React.JSX.Element => {
 
   const explorerNet =
     process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "public" : "testnet";
+  const usdcBalance = balances?.balances.USDC ?? "0.00";
+  const eurcBalance = balances?.balances.EURC ?? "0.00";
+  const pyusdBalance = balances?.balances.PYUSD ?? "0.00";
 
   return (
     <div className="min-h-screen flex flex-col bg-verifai-grid">
-      <header className="sticky top-0 z-20 border-b border-zinc-800 bg-[#070a0f]/95 backdrop-blur-xl">
+      <header className="sticky top-0 z-20 border-b border-zinc-800/90 bg-[#070a0f]/95 backdrop-blur-xl">
         <div className="mx-auto max-w-6xl px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link href="/">
               <VerifaiLogo size="sm" />
             </Link>
-            <span
-              className={clsx(
-                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide",
-                {
-                  "border-emerald-500/40 bg-emerald-500/10 text-emerald-300": isBusiness,
-                  "border-sky-500/40 bg-sky-500/10 text-sky-300": !isBusiness,
-                }
-              )}
-            >
-              {user.smartAccountId && (
-          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
-                <Fingerprint className="h-4 w-4 text-sky-400 shrink-0" />
-                <span>
-                  {isBusiness
-                    ? "Operator Passkey Smart Account (Air-Gapped from Corporate Treasury)"
-                    : "Worker Passkey Smart Account (Gasless Payout Account)"}
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                {isBusiness
-                  ? "Fund this Smart Account from your company treasury or exchange with exact task budgets. Escrow deployment, locking, approval, and release sign with 1-click Passkey."
-                  : "All completed work order payouts settle directly to this Smart Account on Soroban with zero XLM gas fees."}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <code className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 font-mono text-[11px] text-zinc-300 break-all">
-                  {user.smartAccountId}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySmartAccount()}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#070a0f] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
-                >
-                  {copiedAddr ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-400" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" /> Copy Address
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0 border-t md:border-t-0 md:border-l border-zinc-800 pt-3 md:pt-0 md:pl-5">
-              <div className="grid grid-cols-3 gap-4 text-right font-mono text-xs">
-                <div>
-                  <div className="text-[10px] text-zinc-500">USDC</div>
-                  <div className="font-semibold text-emerald-400">
-                    {balances?.balances.USDC ?? "0.00"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500">EURC</div>
-                  <div className="font-semibold text-zinc-200">
-                    {balances?.balances.EURC ?? "0.00"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500">PYUSD</div>
-                  <div className="font-semibold text-zinc-200">
-                    {balances?.balances.PYUSD ?? "0.00"}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleRefreshBalances()}
-                disabled={refreshingBal}
-                className="rounded-lg border border-zinc-800 bg-[#070a0f] p-2 text-zinc-400 hover:text-zinc-100"
-                title="Refresh live Soroban token balances"
-              >
-                <RefreshCw
-                  className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })}
-                />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {isBusiness ? (
+            <span className="h-4 w-px bg-zinc-800" />
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+              {isBusiness ? (
                 <>
-                  <Building2 className="h-3.5 w-3.5" /> Business Console
+                  <Building2 className="h-3.5 w-3.5 text-emerald-400" /> Business
                 </>
               ) : (
                 <>
-                  <Briefcase className="h-3.5 w-3.5" /> Worker Console
+                  <Briefcase className="h-3.5 w-3.5 text-sky-400" /> Worker
                 </>
               )}
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-xs">
             {user.smartAccountId ? (
-              <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-[#0c111b] overflow-hidden">
-                <a
-                  href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-sky-300 hover:bg-zinc-900"
-                  title="View your Passkey Smart Account on Stellar Expert"
-                >
-                  <Fingerprint className="h-3.5 w-3.5" />
+              <button
+                type="button"
+                onClick={() => setShowAccountModal(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 py-1.5 text-zinc-200 hover:border-zinc-700 transition-colors"
+              >
+                <Fingerprint className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="font-mono font-medium">${usdcBalance}</span>
+                <span className="hidden sm:inline text-zinc-600">|</span>
+                <span className="hidden sm:inline font-mono text-zinc-400">
                   {user.smartAccountId.slice(0, 5)}...{user.smartAccountId.slice(-4)}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySmartAccount()}
-                  className="border-l border-zinc-800 px-2.5 py-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-                  title="Copy Smart Account address to top up funds"
-                >
-                  {copiedAddr ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </div>
+                </span>
+              </button>
             ) : (
               <button
                 type="button"
                 disabled={passkeyBusy}
                 onClick={() => void handleCreatePasskey()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 font-medium text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-[#0c111b] px-3 py-1.5 font-medium text-zinc-100 hover:border-zinc-600 disabled:opacity-50"
               >
-                <Fingerprint className="h-3.5 w-3.5" />
-                {passkeyBusy ? "Deploying..." : "Create Passkey Account"}
+                <Fingerprint className="h-3.5 w-3.5 text-emerald-400" />
+                {passkeyBusy ? "Deploying..." : "Activate Passkey"}
               </button>
             )}
+
             {isBusiness && (
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" /> New Work Order
               </button>
             )}
+
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="text-zinc-400 hover:text-zinc-100 p-1.5"
+              className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200 transition-colors"
               aria-label="Sign out"
             >
               <LogOut className="h-4 w-4" />
@@ -456,224 +369,100 @@ const TasksPage = (): React.JSX.Element => {
         </div>
       </header>
 
-      <main className="flex-1 mx-auto max-w-6xl px-6 py-10 w-full space-y-6">
-        {oracleRates && (
-          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="font-semibold text-emerald-400">
-              Live Reflector SEP-40 Oracle (On-Chain Soroban):
-            </span>
-            <div className="flex flex-wrap items-center gap-4 font-mono text-zinc-300">
-              {["EUR", "GBP", "XLM", "USDC"].map((sym) => {
-                const pt = oracleRates.rates[sym];
-                if (!pt) return null;
-                return (
-                  <span key={sym}>
-                    {sym}/USD <strong className="text-zinc-50">${pt.usdPrice.toFixed(4)}</strong>
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
+      <main className="flex-1 mx-auto max-w-6xl px-6 py-8 w-full space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-bold text-zinc-50">
-              {isBusiness ? "Company Work Orders & Escrow" : "Verified Specialist Work Queue"}
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-zinc-50">
+              {isBusiness ? "Work Orders" : "Work Queue"}
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
               {isBusiness
-                ? "Post private operational datasets, lock non-custodial Stellar escrow bounties, and approve ZK-verified deliverables. Other companies cannot view your orders."
-                : "Claim open work orders across claims, medical billing, taxes, benefits, immigration, M&A, supply chain, and global trade. Client records unlock upon claim."}
+                ? "Private company orders settled via Passkey Smart Account escrow."
+                : "Verified specialist jobs with guaranteed Stellar escrow payouts."}
             </p>
           </div>
-          <div className="text-xs text-zinc-400 shrink-0">
-            Signed in as <span className="text-zinc-100 font-medium">{user.name}</span>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {oracleRates && (
+              <div className="hidden md:flex items-center gap-3 font-mono text-[11px] text-zinc-500">
+                {["EUR", "GBP", "XLM"].map((sym) => {
+                  const pt = oracleRates.rates[sym];
+                  if (!pt) return null;
+                  return (
+                    <span key={sym}>
+                      {sym} <span className="text-zinc-300">${pt.usdPrice.toFixed(3)}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            {user.smartAccountId && (
+              <button
+                type="button"
+                onClick={() => setShowAccountModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-700 transition-colors"
+              >
+                <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
+                {isBusiness ? "Deposit Funds" : "Smart Account"}
+              </button>
+            )}
           </div>
         </div>
 
-        {user.smartAccountId && (
-          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
-                <Fingerprint className="h-4 w-4 text-sky-400 shrink-0" />
-                <span>
-                  {isBusiness
-                    ? "Operator Passkey Smart Account (Air-Gapped from Corporate Treasury)"
-                    : "Worker Passkey Smart Account (Gasless Payout Account)"}
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                {isBusiness
-                  ? "Fund this Smart Account from your company treasury or exchange with exact task budgets. Escrow deployment, locking, approval, and release sign with 1-click Passkey."
-                  : "All completed work order payouts settle directly to this Smart Account on Soroban with zero XLM gas fees."}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <code className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 font-mono text-[11px] text-zinc-300 break-all">
-                  {user.smartAccountId}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySmartAccount()}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#070a0f] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
-                >
-                  {copiedAddr ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-400" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" /> Copy Address
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0 border-t md:border-t-0 md:border-l border-zinc-800 pt-3 md:pt-0 md:pl-5">
-              <div className="grid grid-cols-3 gap-4 text-right font-mono text-xs">
-                <div>
-                  <div className="text-[10px] text-zinc-500">USDC</div>
-                  <div className="font-semibold text-emerald-400">
-                    {balances?.balances.USDC ?? "0.00"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500">EURC</div>
-                  <div className="font-semibold text-zinc-200">
-                    {balances?.balances.EURC ?? "0.00"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500">PYUSD</div>
-                  <div className="font-semibold text-zinc-200">
-                    {balances?.balances.PYUSD ?? "0.00"}
-                  </div>
-                </div>
-              </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-zinc-400">
+                {isBusiness ? "Smart Account Balance" : "Available Balance"}
+              </span>
               <button
                 type="button"
                 onClick={() => void handleRefreshBalances()}
                 disabled={refreshingBal}
-                className="rounded-lg border border-zinc-800 bg-[#070a0f] p-2 text-zinc-400 hover:text-zinc-100"
-                title="Refresh live Soroban token balances"
+                className="text-zinc-500 hover:text-zinc-200 transition-colors"
+                aria-label="Refresh balance"
               >
-                <RefreshCw
-                  className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })}
-                />
+                <RefreshCw className={clsx("h-3 w-3", { "animate-spin": refreshingBal })} />
               </button>
             </div>
-          </div>
-        )}
-
-        {isBusiness ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <SummaryStat label="Company Work Orders" value={String(tasks.length)} />
-            <SummaryStat
-              label="Total Escrow Volume"
-              value={`$${businessTotalVolume.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-              accent="emerald"
-            />
-            <SummaryStat
-              label="Needs Action"
-              value={String(businessNeedsAction.length)}
-              accent={businessNeedsAction.length > 0 ? "amber" : "default"}
-            />
-            <SummaryStat label="Settled Payouts" value={String(businessCompleted.length)} />
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <SummaryStat
-              label="Available Queue"
-              value={String(workerAvailableTasks.length)}
-              accent="sky"
-            />
-            <SummaryStat label="My Active Jobs" value={String(workerActiveTasks.length)} />
-            <SummaryStat label="Completed Jobs" value={String(workerCompletedTasks.length)} />
-            <SummaryStat
-              label="Total Earned"
-              value={`$${workerTotalEarned.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-              accent="emerald"
-            />
-          </div>
-        )}
-
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2">
-          {user.smartAccountId && (
-          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
-                <Fingerprint className="h-4 w-4 text-sky-400 shrink-0" />
-                <span>
-                  {isBusiness
-                    ? "Operator Passkey Smart Account (Air-Gapped from Corporate Treasury)"
-                    : "Worker Passkey Smart Account (Gasless Payout Account)"}
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                {isBusiness
-                  ? "Fund this Smart Account from your company treasury or exchange with exact task budgets. Escrow deployment, locking, approval, and release sign with 1-click Passkey."
-                  : "All completed work order payouts settle directly to this Smart Account on Soroban with zero XLM gas fees."}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <code className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 font-mono text-[11px] text-zinc-300 break-all">
-                  {user.smartAccountId}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySmartAccount()}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#070a0f] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
-                >
-                  {copiedAddr ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-400" /> Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" /> Copy Address
-                    </>
-                  )}
-                </button>
-              </div>
+            <div className="mt-1.5 font-mono text-xl font-semibold text-emerald-400">
+              ${usdcBalance} <span className="text-xs font-normal text-zinc-500">USDC</span>
             </div>
-
-            <div className="flex items-center gap-3 shrink-0 border-t md:border-t-0 md:border-l border-zinc-800 pt-3 md:pt-0 md:pl-5">
-              <div className="grid grid-cols-3 gap-4 text-right font-mono text-xs">
-                <div>
-                  <div className="text-[10px] text-zinc-500">USDC</div>
-                  <div className="font-semibold text-emerald-400">
-                    {balances?.balances.USDC ?? "0.00"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500">EURC</div>
-                  <div className="font-semibold text-zinc-200">
-                    {balances?.balances.EURC ?? "0.00"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-zinc-500">PYUSD</div>
-                  <div className="font-semibold text-zinc-200">
-                    {balances?.balances.PYUSD ?? "0.00"}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleRefreshBalances()}
-                disabled={refreshingBal}
-                className="rounded-lg border border-zinc-800 bg-[#070a0f] p-2 text-zinc-400 hover:text-zinc-100"
-                title="Refresh live Soroban token balances"
-              >
-                <RefreshCw
-                  className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })}
-                />
-              </button>
+            <div className="mt-1 flex items-center gap-3 font-mono text-[10px] text-zinc-500">
+              <span>EURC {eurcBalance}</span>
+              <span>PYUSD {pyusdBalance}</span>
             </div>
           </div>
-        )}
 
-        {isBusiness ? (
+          {isBusiness ? (
+            <>
+              <SummaryStat label="Work Orders" value={String(tasks.length)} />
+              <SummaryStat
+                label="Needs Action"
+                value={String(businessNeedsAction.length)}
+                accent={businessNeedsAction.length > 0 ? "amber" : "default"}
+              />
+              <SummaryStat label="Settled" value={String(businessCompleted.length)} />
+            </>
+          ) : (
+            <>
+              <SummaryStat
+                label="Open Queue"
+                value={String(workerAvailableTasks.length)}
+                accent="sky"
+              />
+              <SummaryStat label="Active Jobs" value={String(workerActiveTasks.length)} />
+              <SummaryStat
+                label="Total Earned"
+                value={`$${workerTotalEarned.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                accent="emerald"
+              />
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
+          {isBusiness ? (
             <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-800 bg-[#0c111b] p-1 text-xs">
               {(
                 [
@@ -809,33 +598,33 @@ const TasksPage = (): React.JSX.Element => {
         )}
 
         {filteredTasks.length === 0 ? (
-          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-12 text-center">
-            <h2 className="text-lg font-semibold text-zinc-100">
+          <div className="rounded-2xl border border-zinc-800 bg-[#0c111b] p-12 text-center">
+            <h2 className="text-base font-semibold text-zinc-100">
               {isBusiness
-                ? "No company work orders match this filter"
+                ? "No work orders yet"
                 : workerTab === "available"
-                  ? "No open work orders available in this vertical"
-                  : "You have not claimed any jobs yet"}
+                  ? "No open work orders in this vertical"
+                  : "No active jobs yet"}
             </h2>
-            <p className="mt-2 text-sm text-zinc-400 max-w-lg mx-auto">
+            <p className="mt-1.5 text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
               {isBusiness
-                ? "Create a new work order with your primary and ledger files to flag variances automatically and lock a Stellar escrow bounty."
+                ? "Upload primary and reference files to detect variances automatically and lock a Stellar escrow bounty."
                 : workerTab === "available"
-                  ? "Businesses publish new insurance, medical billing, tax, and global trade work orders here. Check back shortly or switch verticals."
-                  : "Open the Available Work Queue to claim a work order and start earning verified Stellar payouts."}
+                  ? "New specialist work orders appear here as businesses publish them."
+                  : "Claim a task from the Available Queue to start earning verified payouts."}
             </p>
             {isBusiness && (
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
-                className="mt-6 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
               >
-                <Plus className="h-4 w-4" /> Create First Work Order
+                <Plus className="h-3.5 w-3.5" /> New Work Order
               </button>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredTasks.map((taskItem) => {
               const vMeta = getVerticalMeta(taskItem.vertical);
               const badge = getNextActionBadge(taskItem, isBusiness);
@@ -843,7 +632,7 @@ const TasksPage = (): React.JSX.Element => {
                 <Link
                   key={taskItem.id}
                   href={`/tasks/${taskItem.id}`}
-                  className="group rounded-xl border border-zinc-800 bg-[#0c111b] p-6 hover:border-emerald-500/40 transition-colors flex flex-col justify-between"
+                  className="group rounded-2xl border border-zinc-800 bg-[#0c111b] p-5 hover:border-zinc-700 transition-colors flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
@@ -854,7 +643,7 @@ const TasksPage = (): React.JSX.Element => {
                         </span>
                         <span
                           className={clsx(
-                            "rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                            "rounded-md border px-2 py-0.5 text-[11px] font-medium",
                             {
                               "border-emerald-500/30 bg-emerald-500/10 text-emerald-300":
                                 badge.tone === "emerald",
@@ -869,30 +658,29 @@ const TasksPage = (): React.JSX.Element => {
                           {badge.label}
                         </span>
                       </div>
-                      <span className="font-mono text-sm font-bold text-emerald-400 shrink-0">
+                      <span className="font-mono text-sm font-semibold text-emerald-400 shrink-0">
                         {taskItem.bountyUsdc} {taskItem.bountyAsset || "USDC"}
                       </span>
                     </div>
-                    <h2 className="text-lg font-semibold text-zinc-100 group-hover:text-emerald-300 transition-colors">
+                    <h2 className="text-base font-semibold text-zinc-100 group-hover:text-emerald-400 transition-colors">
                       {taskItem.title}
                     </h2>
-                    <p className="mt-1.5 text-xs text-zinc-400 line-clamp-2">
+                    <p className="mt-1.5 text-xs text-zinc-400 line-clamp-2 leading-relaxed">
                       {taskItem.description}
                     </p>
                   </div>
 
-                  <div className="mt-5 pt-4 border-t border-zinc-800 flex items-center justify-between text-xs text-zinc-400">
+                  <div className="mt-4 pt-3.5 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
                     <span className="inline-flex items-center gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                      {taskItem.reconciliationSummary.discrepancies.length} flags (variance{" "}
-                      {taskItem.reconciliationSummary.netVariance})
+                      {taskItem.reconciliationSummary.discrepancies.length} flags
                     </span>
                     <span className="inline-flex items-center gap-1 text-zinc-200 font-medium">
                       {isBusiness
-                        ? "Manage Order"
+                        ? "Open"
                         : taskItem.workerId === user.id
-                          ? "Continue Job"
-                          : "Inspect & Claim"}{" "}
+                          ? "Continue"
+                          : "Inspect"}{" "}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </span>
                   </div>
@@ -903,7 +691,7 @@ const TasksPage = (): React.JSX.Element => {
         )}
 
         {isBusiness && (
-          <div className="pt-4">
+          <div className="pt-2">
             <StellarTreasuryPanel
               userSmartAccountId={user.smartAccountId}
               userStellarAddress={user.stellarAddress}
@@ -911,26 +699,130 @@ const TasksPage = (): React.JSX.Element => {
             />
           </div>
         )}
-
-        {!isBusiness && (
-          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex items-center gap-3 text-xs text-zinc-400">
-            <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-            <span>
-              Confidentiality Policy: Client financial, medical, and legal records stay redacted
-              until you claim a work order. Payouts settle directly to your Stellar wallet through
-              non-custodial Trustless Work escrow.
-            </span>
-          </div>
-        )}
       </main>
+
+      {showAccountModal && user.smartAccountId && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4"
+          onClick={() => setShowAccountModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#0c111b] p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-base font-semibold text-zinc-50">
+                  {isBusiness ? "Fund Smart Account" : "Passkey Smart Account"}
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  {isBusiness
+                    ? "Send exact task budgets from your corporate treasury or exchange. No wallet extension needed."
+                    : "Payouts from approved work orders settle directly here with zero gas fees."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAccountModal(false)}
+                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+                <div className="text-[10px] font-medium text-zinc-500">USDC</div>
+                <div className="mt-1 font-mono text-sm font-semibold text-emerald-400">
+                  {usdcBalance}
+                </div>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+                <div className="text-[10px] font-medium text-zinc-500">EURC</div>
+                <div className="mt-1 font-mono text-sm font-semibold text-zinc-100">
+                  {eurcBalance}
+                </div>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+                <div className="text-[10px] font-medium text-zinc-500">PYUSD</div>
+                <div className="mt-1 font-mono text-sm font-semibold text-zinc-100">
+                  {pyusdBalance}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-zinc-400">Stellar Soroban Address</span>
+                <span className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400 uppercase">
+                  {explorerNet}
+                </span>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3 font-mono text-xs text-zinc-200 break-all select-all">
+                {user.smartAccountId}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleCopySmartAccount()}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors"
+              >
+                {copiedAddr ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" /> Address Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" /> Copy Address
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRefreshBalances()}
+                disabled={refreshingBal}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-[#070a0f] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-zinc-700"
+              >
+                <RefreshCw className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })} />
+                Refresh
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
+              <span>Zero trustlines required for Soroban Smart Accounts</span>
+              <a
+                href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-zinc-300 hover:text-zinc-100"
+              >
+                Explorer <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isBusiness && showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 py-6 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-xl border border-zinc-800 bg-zinc-900 p-6 my-auto">
-            <h2 className="text-lg font-semibold text-zinc-100">
-              Create B2B Work Order
-            </h2>
-            <form onSubmit={(e) => void handleCreateTask(e)} className="mt-4 space-y-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-[#0c111b] p-6 my-auto shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-display text-lg font-semibold text-zinc-100">
+                Create Work Order
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleCreateTask(e)} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-zinc-300 mb-1">
                   Specialist Vertical
@@ -938,7 +830,7 @@ const TasksPage = (): React.JSX.Element => {
                 <select
                   value={vertical}
                   onChange={(e) => handleVerticalChange(e.target.value as TaskVerticalId)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm text-zinc-100"
                 >
                   {YC_VERTICALS.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -959,7 +851,7 @@ const TasksPage = (): React.JSX.Element => {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Q4 Vendor Invoices vs Bank Statement"
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+                    className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm text-zinc-100"
                   />
                 </div>
                 <div>
@@ -973,7 +865,7 @@ const TasksPage = (): React.JSX.Element => {
                     step="0.01"
                     value={bountyUsdc}
                     onChange={(e) => setBountyUsdc(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm font-mono text-zinc-100"
+                    className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm font-mono text-zinc-100"
                   />
                 </div>
                 <div>
@@ -983,7 +875,7 @@ const TasksPage = (): React.JSX.Element => {
                   <select
                     value={bountyAsset}
                     onChange={(e) => setBountyAsset(e.target.value as SupportedSettlementAsset)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm font-mono text-zinc-100"
+                    className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm font-mono text-zinc-100"
                   >
                     <option value="USDC">USDC (Circle)</option>
                     <option value="EURC">EURC (Euro Coin)</option>
@@ -1000,7 +892,7 @@ const TasksPage = (): React.JSX.Element => {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Verify all vendor invoices against settled bank ledger rows and document any variance."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm text-zinc-100"
                 />
               </div>
 
@@ -1021,7 +913,7 @@ const TasksPage = (): React.JSX.Element => {
                     value={invoiceRaw}
                     onChange={(e) => setInvoiceRaw(e.target.value)}
                     placeholder="CSV, JSON, or clause-per-line text..."
-                    className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-200"
+                    className="mt-2 w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-200"
                   />
                 </div>
 
@@ -1041,7 +933,7 @@ const TasksPage = (): React.JSX.Element => {
                     value={ledgerRaw}
                     onChange={(e) => setLedgerRaw(e.target.value)}
                     placeholder="CSV, JSON, or reference checklist text..."
-                    className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-200"
+                    className="mt-2 w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-200"
                   />
                 </div>
               </div>
@@ -1055,7 +947,7 @@ const TasksPage = (): React.JSX.Element => {
                   rows={3}
                   value={checklistText}
                   onChange={(e) => setChecklistText(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
+                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs text-zinc-200"
                 />
               </div>
 
@@ -1063,7 +955,7 @@ const TasksPage = (): React.JSX.Element => {
                 <button
                   type="button"
                   onClick={() => setShowCreate(false)}
-                  className="rounded-lg border border-zinc-700 px-4 py-2 text-xs text-zinc-300 hover:bg-zinc-800"
+                  className="rounded-lg border border-zinc-800 px-4 py-2 text-xs text-zinc-300 hover:bg-zinc-900"
                 >
                   Cancel
                 </button>
@@ -1095,10 +987,10 @@ const SummaryStat = ({
   accent = "default",
 }: SummaryStatProps): React.JSX.Element => {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4">
+    <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col justify-between">
       <div className="text-[11px] font-medium text-zinc-400">{label}</div>
       <div
-        className={clsx("mt-1 font-mono text-xl font-bold", {
+        className={clsx("mt-1.5 font-mono text-xl font-semibold", {
           "text-zinc-100": accent === "default",
           "text-emerald-400": accent === "emerald",
           "text-amber-400": accent === "amber",
