@@ -84,6 +84,15 @@ function getSorobanRpc(): { server: rpc.Server; networkPassphrase: string } {
   return { server: new rpc.Server(rpcUrl), networkPassphrase };
 }
 
+const BALANCE_CACHE_TTL_MS = 30_000;
+const balanceCache = new Map<
+  string,
+  { expiresAt: number; payload: { accountId: string; balances: Record<string, string> } }
+>();
+
+const BLEND_CACHE_TTL_MS = 60_000;
+let blendPoolCache: { expiresAt: number; payload: Record<string, unknown> } | null = null;
+
 export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
   // === 0. Live On-Chain Smart Account Token Balances (USDC / EURC / PYUSD) ===
   app.get("/v1/smart-account/balances", async (request, reply) => {
@@ -93,6 +102,13 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     const accountId = user.smartAccountId || user.stellarAddress;
     if (!accountId) {
       return reply.send({ accountId: null, balances: { USDC: "0.00", EURC: "0.00", PYUSD: "0.00" } });
+    }
+
+    const query = request.query as { refresh?: string };
+    const bypassCache = query.refresh === "true";
+    const cached = balanceCache.get(accountId);
+    if (!bypassCache && cached && cached.expiresAt > Date.now()) {
+      return reply.send(cached.payload);
     }
 
     const { server, networkPassphrase } = getSorobanRpc();
@@ -125,7 +141,12 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       })
     );
 
-    return reply.send({ accountId, balances });
+    const payload = { accountId, balances };
+    balanceCache.set(accountId, {
+      expiresAt: Date.now() + BALANCE_CACHE_TTL_MS,
+      payload,
+    });
+    return reply.send(payload);
   });
 
   // === 1. Reflector SEP-40 Live On-Chain Price Oracle ===
@@ -276,6 +297,10 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
 
   // === 4. Blend v2.1 Live Yield Pool ===
   app.get("/v1/integrations/blend/pool", async (_request, reply) => {
+    if (blendPoolCache && blendPoolCache.expiresAt > Date.now()) {
+      return reply.send(blendPoolCache.payload);
+    }
+
     const { server, networkPassphrase } = getSorobanRpc();
     const pool = new Contract(BLEND_CONFIG.poolId);
 
@@ -302,13 +327,18 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       reserveData = null;
     }
 
-    return reply.send({
+    const payload = {
       network: config.STELLAR_NETWORK,
       poolId: BLEND_CONFIG.poolId,
       usdcReserveContract: BLEND_CONFIG.usdcReserveContract,
       backstopId: BLEND_CONFIG.backstopId,
       reserve: reserveData,
-    });
+    };
+    blendPoolCache = {
+      expiresAt: Date.now() + BLEND_CACHE_TTL_MS,
+      payload,
+    };
+    return reply.send(payload);
   });
 
   app.post("/v1/integrations/blend/supply-xdr", async (request, reply) => {

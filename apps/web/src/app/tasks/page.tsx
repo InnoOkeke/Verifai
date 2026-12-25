@@ -104,19 +104,24 @@ const TasksPage = (): React.JSX.Element => {
 
   const loadWorkspaceData = useCallback(async (): Promise<void> => {
     try {
-      const me = await apiFetch<{ user: User }>("/v1/auth/me");
-      setUser(me.user);
-      const [res, oracle, bal] = await Promise.all([
+      // Fetch core auth + tasks in a single parallel round-trip (no waterfall)
+      const [me, res] = await Promise.all([
+        apiFetch<{ user: User }>("/v1/auth/me"),
         apiFetch<{ tasks: ReconciliationTask[] }>("/v1/tasks"),
-        apiFetch<OracleSnapshot>("/v1/oracle/rates").catch(() => null),
-        apiFetch<SmartAccountBalancesResponse>("/v1/smart-account/balances").catch(() => null),
       ]);
+      setUser(me.user);
       setTasks(res.tasks);
-      setOracleRates(oracle);
-      setBalances(bal);
+      setLoading(false);
+
+      // Load slower on-chain Soroban RPC data non-blocking in the background
+      void apiFetch<OracleSnapshot>("/v1/oracle/rates")
+        .then(setOracleRates)
+        .catch(() => {});
+      void apiFetch<SmartAccountBalancesResponse>("/v1/smart-account/balances")
+        .then(setBalances)
+        .catch(() => {});
     } catch {
       router.replace("/login");
-    } finally {
       setLoading(false);
     }
   }, [router]);
@@ -156,7 +161,9 @@ const TasksPage = (): React.JSX.Element => {
   const handleRefreshBalances = async (): Promise<void> => {
     setRefreshingBal(true);
     try {
-      const bal = await apiFetch<SmartAccountBalancesResponse>("/v1/smart-account/balances");
+      const bal = await apiFetch<SmartAccountBalancesResponse>(
+        "/v1/smart-account/balances?refresh=true"
+      );
       setBalances(bal);
     } catch {
       // Ignore refresh failure
@@ -227,8 +234,35 @@ const TasksPage = (): React.JSX.Element => {
 
   if (loading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-zinc-400">
-        Loading Verifai...
+      <div className="min-h-screen flex flex-col bg-verifai-grid">
+        <header className="border-b border-zinc-800/90 bg-[#070a0f]">
+          <div className="mx-auto max-w-6xl px-6 h-16 flex items-center justify-between">
+            <VerifaiLogo size="sm" />
+            <div className="h-8 w-36 rounded-lg bg-zinc-900 animate-pulse" />
+          </div>
+        </header>
+        <main className="mx-auto max-w-6xl px-6 py-8 w-full space-y-6">
+          <div className="space-y-2">
+            <div className="h-7 w-40 rounded-lg bg-zinc-900 animate-pulse" />
+            <div className="h-4 w-72 rounded bg-zinc-900/80 animate-pulse" />
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-24 rounded-xl border border-zinc-800/80 bg-[#0c111b] animate-pulse"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[0, 1].map((idx) => (
+              <div
+                key={idx}
+                className="h-40 rounded-2xl border border-zinc-800/80 bg-[#0c111b] animate-pulse"
+              />
+            ))}
+          </div>
+        </main>
       </div>
     );
   }
