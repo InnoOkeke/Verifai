@@ -68,10 +68,11 @@ const walletSchema = z
 const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 function cookieOptions() {
+  const isProd = config.NODE_ENV === "production";
   return {
     httpOnly: true,
-    secure: config.NODE_ENV === "production",
-    sameSite: "lax" as const,
+    secure: isProd,
+    sameSite: (isProd ? "none" : "lax") as "none" | "lax",
     path: "/",
     ...(config.COOKIE_DOMAIN ? { domain: config.COOKIE_DOMAIN } : {}),
     maxAge: Math.floor(SESSION_TTL_MS / 1000),
@@ -315,8 +316,11 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       await db.delete(verifaiSessions).where(eq(verifaiSessions.tokenHash, sha256Hex(rawToken)));
     }
 
+    const isProd = config.NODE_ENV === "production";
     reply.clearCookie(SESSION_COOKIE_NAME, {
       path: "/",
+      secure: isProd,
+      sameSite: (isProd ? "none" : "lax") as "none" | "lax",
       ...(config.COOKIE_DOMAIN ? { domain: config.COOKIE_DOMAIN } : {}),
     });
     return reply.send({ ok: true });

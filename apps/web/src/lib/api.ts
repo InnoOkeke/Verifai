@@ -11,22 +11,60 @@ export interface ApiError extends Error {
   payload?: unknown;
 }
 
+const TOKEN_STORAGE_KEY = "verifai_session_token";
+
+export const getStoredAuthToken = (): string | null => {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+};
+
+export const setStoredAuthToken = (token: string | null): void => {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+};
+
 export const apiFetch = async <T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> => {
   const baseUrl = getApiUrl();
+  const storedToken = getStoredAuthToken();
+  const mergedHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (storedToken) {
+    mergedHeaders.Authorization = `Bearer ${storedToken}`;
+  }
+  if (options.headers) {
+    const incoming = new Headers(options.headers);
+    incoming.forEach((value, key) => {
+      mergedHeaders[key] = value;
+    });
+  }
+
   const res = await fetch(`${baseUrl}${path}`, {
     ...options,
     credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {}),
-    },
+    headers: mergedHeaders,
   });
 
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
+    if (res.status === 401 && path === "/v1/auth/me") {
+      setStoredAuthToken(null);
+    }
     const message =
       typeof data.error === "string"
         ? data.error
@@ -36,6 +74,20 @@ export const apiFetch = async <T>(
     err.payload = data;
     throw err;
   }
+
+  if (path === "/v1/auth/logout") {
+    setStoredAuthToken(null);
+  } else if (
+    (path === "/v1/auth/login" ||
+      path === "/v1/auth/signup" ||
+      path === "/v1/auth/passkey/login" ||
+      path === "/v1/auth/passkey/register") &&
+    typeof data.token === "string" &&
+    data.token.length > 0
+  ) {
+    setStoredAuthToken(data.token);
+  }
+
   return data as T;
 };
 
