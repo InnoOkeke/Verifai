@@ -41,6 +41,8 @@ async function callLlm(messages: ChatMessage[]): Promise<string> {
 export async function askReconciliationCopilot(params: {
   title: string;
   vertical: string;
+  customVerticalLabel?: string | null;
+  deliverableFormat?: string | null;
   description: string;
   summary: ReconciliationSummary;
   checklist: ChecklistItem[];
@@ -50,20 +52,25 @@ export async function askReconciliationCopilot(params: {
   question: string;
 }): Promise<string> {
   const verticalInfo =
-    VERTICALS[params.vertical as TaskVerticalId] ?? VERTICALS.insurance_claims;
+    VERTICALS[params.vertical as TaskVerticalId] ?? VERTICALS.custom;
+  const verticalDisplay =
+    params.vertical === "custom" && params.customVerticalLabel
+      ? params.customVerticalLabel
+      : verticalInfo.label;
   const systemPrompt = [
     verticalInfo.copilotRolePrompt,
     "Your job is to empower an ordinary (non-specialist) worker to perform expert-level auditing and verification.",
     "Be concrete, cite exact record IDs, clauses, amounts, and discrepancies from the provided documents, and explain domain rules in plain English.",
     "Never invent numbers or records that are not in the data.",
     "",
-    `Vertical: ${verticalInfo.label}`,
-    `Task: ${params.title}`,
-    `Instructions: ${params.description}`,
+    `Workflow: ${verticalDisplay}`,
+    `Expected Deliverable: ${params.deliverableFormat || "Verified Audit Report"}`,
+    `Work Order Title: ${params.title}`,
+    `Business Scope & Custom Rules: ${params.description}`,
     `Summary: ${JSON.stringify(params.summary)}`,
-    `Checklist: ${JSON.stringify(params.checklist)}`,
-    `Primary Document Records (first 30): ${JSON.stringify(params.invoices.slice(0, 30))}`,
-    `Secondary Document Records (first 30): ${JSON.stringify(params.ledger.slice(0, 30))}`,
+    `Acceptance Criteria: ${JSON.stringify(params.checklist)}`,
+    `Primary Extracted Records (first 30): ${JSON.stringify(params.invoices.slice(0, 30))}`,
+    `Reference Extracted Records (first 30): ${JSON.stringify(params.ledger.slice(0, 30))}`,
   ].join("\n");
 
   const messages: ChatMessage[] = [
@@ -81,21 +88,31 @@ export async function askReconciliationCopilot(params: {
 export async function generateReconciliationReport(params: {
   taskId: string;
   vertical: string;
+  customVerticalLabel?: string | null;
+  deliverableFormat?: string | null;
+  description?: string | null;
   title: string;
   summary: ReconciliationSummary;
   checklist: ChecklistItem[];
 }): Promise<{ reportMarkdown: string; reportHash: string }> {
   const verticalInfo =
-    VERTICALS[params.vertical as TaskVerticalId] ?? VERTICALS.insurance_claims;
+    VERTICALS[params.vertical as TaskVerticalId] ?? VERTICALS.custom;
+  const verticalDisplay =
+    params.vertical === "custom" && params.customVerticalLabel
+      ? params.customVerticalLabel
+      : verticalInfo.label;
   const systemPrompt = [
-    `You are generating an official, audit-grade ${verticalInfo.reportTitle} in Markdown for Verifai (${verticalInfo.label}).`,
-    "Include: Executive Summary, Totals & Net Variance (where applicable), Verified Checklist Status, Discrepancy Findings & Worker Resolutions, and Final Determination / Recommendation.",
+    `You are generating an official, audit-grade ${params.deliverableFormat || verticalInfo.reportTitle} in Markdown for Verifai (${verticalDisplay}).`,
+    "Include: Executive Summary, Totals & Net Variance (where applicable), Verified Acceptance Criteria Status, Findings & Worker Resolutions, and Final Determination / Recommendation.",
     "Use only the exact figures and records provided.",
   ].join(" ");
 
   const userPrompt = JSON.stringify({
     taskId: params.taskId,
+    workflow: verticalDisplay,
+    deliverableFormat: params.deliverableFormat || verticalInfo.reportTitle,
     title: params.title,
+    businessScope: params.description || "",
     summary: params.summary,
     checklist: params.checklist,
   });

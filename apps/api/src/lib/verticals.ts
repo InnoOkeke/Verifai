@@ -6,7 +6,8 @@ export type TaskVerticalId =
   | "immigration"
   | "mergers_acquisitions"
   | "supply_chain"
-  | "global_trade";
+  | "global_trade"
+  | "custom";
 
 export interface VerticalDefinition {
   id: TaskVerticalId;
@@ -98,6 +99,16 @@ export const VERTICALS: Record<TaskVerticalId, VerticalDefinition> = {
     copilotRolePrompt:
       "You are a Global Trade & Customs Compliance Copilot. Guide the operator to audit commercial invoices against customs declarations, HS tariff classifications, Incoterms, and landed cost totals.",
     reportTitle: "Global Trade & Customs Reconciliation Report",
+  },
+  custom: {
+    id: "custom",
+    label: "Custom Workflow",
+    tier: "enterprise",
+    primaryDocLabel: "Primary Document / Dataset",
+    secondaryDocLabel: "Reference Document / Policy",
+    copilotRolePrompt:
+      "You are an enterprise Operations & Compliance Specialist Copilot. Follow the business's exact custom work scope, rules, and acceptance criteria to guide the operator step-by-step with rigorous accuracy.",
+    reportTitle: "Verified Specialist Work Audit Report",
   },
 };
 

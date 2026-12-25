@@ -19,22 +19,21 @@ import {
   RefreshCw,
   ArrowDownLeft,
   ExternalLink,
-  Lock,
-  FileText,
+  Clock,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
 import { VerticalFilterMenu, VerticalIcon } from "@/components/VerticalFilterMenu";
+import { CreateWorkOrderModal } from "@/components/CreateWorkOrderModal";
 import {
   apiFetch,
   type OracleSnapshot,
   type ReconciliationTask,
   type SmartAccountBalancesResponse,
-  type SupportedSettlementAsset,
   type User,
 } from "@/lib/api";
 import { createPasskeySmartAccount } from "@/lib/smartAccount";
-import { getVerticalMeta, YC_VERTICALS, type TaskVerticalId } from "@/lib/verticals";
+import { getVerticalMeta } from "@/lib/verticals";
 
 type WorkerTab = "available" | "my_jobs";
 type BusinessTab = "all" | "open" | "needs_funding" | "in_review" | "completed";
@@ -88,32 +87,6 @@ const TasksPage = (): React.JSX.Element => {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [workerTab, setWorkerTab] = useState<WorkerTab>("available");
   const [businessTab, setBusinessTab] = useState<BusinessTab>("all");
-
-  const [title, setTitle] = useState<string>("");
-  const [vertical, setVertical] = useState<TaskVerticalId>("insurance_claims");
-  const [description, setDescription] = useState<string>("");
-  const [bountyUsdc, setBountyUsdc] = useState<string>("50");
-  const [bountyAsset, setBountyAsset] = useState<SupportedSettlementAsset>("USDC");
-  const [invoiceFilename, setInvoiceFilename] = useState<string>("primary_records.csv");
-  const [ledgerFilename, setLedgerFilename] = useState<string>("reference_ledger.csv");
-  const [invoiceRaw, setInvoiceRaw] = useState<string>("");
-  const [ledgerRaw, setLedgerRaw] = useState<string>("");
-  const [invoiceFile, setInvoiceFile] = useState<{
-    filename: string;
-    mimeType: string;
-    sizeBytes: number;
-    base64: string;
-  } | null>(null);
-  const [ledgerFile, setLedgerFile] = useState<{
-    filename: string;
-    mimeType: string;
-    sizeBytes: number;
-    base64: string;
-  } | null>(null);
-  const [checklistText, setChecklistText] = useState<string>(
-    YC_VERTICALS[0].defaultChecklist.join("\n")
-  );
-  const [submitting, setSubmitting] = useState<boolean>(false);
   const [passkeyBusy, setPasskeyBusy] = useState<boolean>(false);
 
   const loadWorkspaceData = useCallback(async (): Promise<void> => {
@@ -186,109 +159,6 @@ const TasksPage = (): React.JSX.Element => {
     }
   };
 
-  const readFileAsBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === "string" ? reader.result : "";
-        const commaIdx = result.indexOf(",");
-        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
-      };
-      reader.onerror = () => reject(new Error("Failed to read file"));
-      reader.readAsDataURL(file);
-    });
-  };
-
-  const handleFileUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    target: "invoice" | "ledger"
-  ): Promise<void> => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setError("File exceeds the 10 MB per-document limit.");
-      return;
-    }
-
-    const base64 = await readFileAsBase64(file);
-    const lower = file.name.toLowerCase();
-    const isPlainText =
-      lower.endsWith(".csv") || lower.endsWith(".json") || lower.endsWith(".txt");
-    const previewText = isPlainText ? await file.text() : "";
-
-    const uploaded = {
-      filename: file.name,
-      mimeType: file.type || "application/octet-stream",
-      sizeBytes: file.size,
-      base64,
-    };
-
-    if (target === "invoice") {
-      setInvoiceFilename(file.name);
-      setInvoiceFile(uploaded);
-      if (isPlainText) setInvoiceRaw(previewText);
-      return;
-    }
-    setLedgerFilename(file.name);
-    setLedgerFile(uploaded);
-    if (isPlainText) setLedgerRaw(previewText);
-  };
-
-  const handleVerticalChange = (nextVertical: TaskVerticalId): void => {
-    setVertical(nextVertical);
-    const meta = getVerticalMeta(nextVertical);
-    setChecklistText(meta.defaultChecklist.join("\n"));
-  };
-
-  const handleCreateTask = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault();
-    setError(null);
-    setSubmitting(true);
-    try {
-      const checklistLabels = checklistText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const res = await apiFetch<{ task: ReconciliationTask }>("/v1/tasks", {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          vertical,
-          description,
-          bountyUsdc: Number(bountyUsdc),
-          bountyAsset,
-          invoiceFilename,
-          ledgerFilename,
-          ...(invoiceFile
-            ? {
-                invoiceFile: {
-                  filename: invoiceFile.filename,
-                  mimeType: invoiceFile.mimeType,
-                  base64: invoiceFile.base64,
-                },
-              }
-            : { invoiceRaw }),
-          ...(ledgerFile
-            ? {
-                ledgerFile: {
-                  filename: ledgerFile.filename,
-                  mimeType: ledgerFile.mimeType,
-                  base64: ledgerFile.base64,
-                },
-              }
-            : { ledgerRaw }),
-          checklistLabels,
-        }),
-      });
-      setShowCreate(false);
-      router.push(`/tasks/${res.task.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create work order");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleLogout = async (): Promise<void> => {
     await apiFetch("/v1/auth/logout", { method: "POST" }).catch(() => {});
     router.replace("/login");
@@ -330,7 +200,6 @@ const TasksPage = (): React.JSX.Element => {
   }
 
   const isBusiness = user.defaultRole === "business";
-  const selectedVerticalMeta = getVerticalMeta(vertical);
 
   const workerAvailableTasks = tasks.filter((t) => !t.workerId && t.status === "open");
   const workerMyTasks = tasks.filter((t) => t.workerId === user.id);
@@ -735,7 +604,9 @@ const TasksPage = (): React.JSX.Element => {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
                           <VerticalIcon verticalId={vMeta.id} className="h-3 w-3 text-emerald-400" />
-                          {vMeta.label}
+                          {taskItem.vertical === "custom" && taskItem.customVerticalLabel
+                            ? taskItem.customVerticalLabel
+                            : vMeta.label}
                         </span>
                         <span
                           className={clsx(
@@ -766,12 +637,26 @@ const TasksPage = (): React.JSX.Element => {
                     </p>
                   </div>
 
-                  <div className="mt-4 pt-3.5 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
-                    <span className="inline-flex items-center gap-1.5">
-                      <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                      {taskItem.reconciliationSummary.discrepancies.length} flags
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-zinc-200 font-medium">
+                  <div className="mt-4 pt-3.5 border-t border-zinc-800/80 flex items-center justify-between gap-2 text-xs text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-3">
+                      {taskItem.reconciliationSummary.discrepancies.length > 0 ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                          {taskItem.reconciliationSummary.discrepancies.length} flags
+                        </span>
+                      ) : (
+                        <span className="text-zinc-400">
+                          {taskItem.deliverableFormat || "Verified Audit Report"}
+                        </span>
+                      )}
+                      {taskItem.deadlineAt && (
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-500">
+                          <Clock className="h-3 w-3" />
+                          Due {new Date(taskItem.deadlineAt).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-zinc-200 font-medium shrink-0">
                       {isBusiness
                         ? "Open"
                         : taskItem.workerId === user.id
@@ -903,221 +788,13 @@ const TasksPage = (): React.JSX.Element => {
       )}
 
       {isBusiness && showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 py-6 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-[#0c111b] p-6 my-auto shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-display text-lg font-semibold text-zinc-100">
-                Create Work Order
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={(e) => void handleCreateTask(e)} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">
-                  Specialist Vertical
-                </label>
-                <select
-                  value={vertical}
-                  onChange={(e) => handleVerticalChange(e.target.value as TaskVerticalId)}
-                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm text-zinc-100"
-                >
-                  {YC_VERTICALS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}: {v.tagline}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
-                    Work Order Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Q4 Vendor Invoices vs Bank Statement"
-                    className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
-                    Bounty Amount
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="1"
-                    step="0.01"
-                    value={bountyUsdc}
-                    onChange={(e) => setBountyUsdc(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm font-mono text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
-                    Escrow Dollar
-                  </label>
-                  <select
-                    value={bountyAsset}
-                    onChange={(e) => setBountyAsset(e.target.value as SupportedSettlementAsset)}
-                    className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm font-mono text-zinc-100"
-                  >
-                    <option value="USDC">USDC (Circle)</option>
-                    <option value="EURC">EURC (Euro Coin)</option>
-                    <option value="PYUSD">PYUSD (PayPal)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Instructions</label>
-                <textarea
-                  required
-                  rows={2}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Verify all vendor invoices against settled bank ledger rows and document any variance."
-                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-sm text-zinc-100"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
-                    {selectedVerticalMeta.primaryDocLabel}
-                  </label>
-                  <input
-                    type="file"
-                    accept=".pdf,.xlsx,.xls,.csv,.json,.txt,.png,.jpg,.jpeg,.webp"
-                    onChange={(e) => void handleFileUpload(e, "invoice")}
-                    className="block w-full text-xs text-zinc-400 file:mr-3 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-xs file:text-zinc-200"
-                  />
-                  {invoiceFile && (
-                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        <FileText className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{invoiceFile.filename}</span>
-                        <span className="text-emerald-400/80 font-mono">
-                          ({Math.max(1, Math.round(invoiceFile.sizeBytes / 1024))} KB)
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setInvoiceFile(null)}
-                        className="text-emerald-300 hover:text-white"
-                        aria-label="Remove primary file"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  )}
-                  <textarea
-                    required={!invoiceFile}
-                    rows={3}
-                    value={invoiceRaw}
-                    onChange={(e) => {
-                      setInvoiceRaw(e.target.value);
-                      if (invoiceFile) setInvoiceFile(null);
-                    }}
-                    placeholder="Upload PDF, Excel (.xlsx), CSV, JSON, scan, or paste text..."
-                    className="mt-2 w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-200"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
-                    {selectedVerticalMeta.secondaryDocLabel}
-                  </label>
-                  <input
-                    type="file"
-                    accept=".pdf,.xlsx,.xls,.csv,.json,.txt,.png,.jpg,.jpeg,.webp"
-                    onChange={(e) => void handleFileUpload(e, "ledger")}
-                    className="block w-full text-xs text-zinc-400 file:mr-3 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-xs file:text-zinc-200"
-                  />
-                  {ledgerFile && (
-                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
-                      <span className="inline-flex items-center gap-1.5 truncate">
-                        <FileText className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{ledgerFile.filename}</span>
-                        <span className="text-emerald-400/80 font-mono">
-                          ({Math.max(1, Math.round(ledgerFile.sizeBytes / 1024))} KB)
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setLedgerFile(null)}
-                        className="text-emerald-300 hover:text-white"
-                        aria-label="Remove reference file"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  )}
-                  <textarea
-                    required={!ledgerFile}
-                    rows={3}
-                    value={ledgerRaw}
-                    onChange={(e) => {
-                      setLedgerRaw(e.target.value);
-                      if (ledgerFile) setLedgerFile(null);
-                    }}
-                    placeholder="Upload PDF, Excel (.xlsx), CSV, JSON, scan, or paste text..."
-                    className="mt-2 w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-200"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 flex items-center gap-2 text-[11px] text-zinc-400">
-                <Lock className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                <span>
-                  Files are encrypted with AES-256-GCM in private object storage and automatically
-                  purged on escrow settlement.
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">
-                  Acceptance Checklist (one item per line)
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={checklistText}
-                  onChange={(e) => setChecklistText(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs text-zinc-200"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="rounded-lg border border-zinc-800 px-4 py-2 text-xs text-zinc-300 hover:bg-zinc-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  {submitting ? "Parsing & Reconciling..." : "Publish Work Order"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <CreateWorkOrderModal
+          onClose={() => setShowCreate(false)}
+          onCreated={(taskId) => {
+            setShowCreate(false);
+            router.push(`/tasks/${taskId}`);
+          }}
+        />
       )}
     </div>
   );

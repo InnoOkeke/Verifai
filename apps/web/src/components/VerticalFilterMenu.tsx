@@ -12,6 +12,7 @@ import {
   Receipt,
   Scale,
   Shield,
+  SlidersHorizontal,
   Truck,
   Users,
 } from "lucide-react";
@@ -43,6 +44,8 @@ export const VerticalIcon = ({
       return <Truck className={className} />;
     case "global_trade":
       return <Globe2 className={className} />;
+    case "custom":
+      return <SlidersHorizontal className={className} />;
     default:
       return <Layers className={className} />;
   }

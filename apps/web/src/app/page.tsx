@@ -17,7 +17,9 @@ import { YC_VERTICALS } from "@/lib/verticals";
 
 const HomePage = (): React.JSX.Element => {
   const coreVerticals = YC_VERTICALS.filter((v) => v.tier === "core");
-  const enterpriseVerticals = YC_VERTICALS.filter((v) => v.tier === "enterprise");
+  const enterpriseVerticals = YC_VERTICALS.filter(
+    (v) => v.tier === "enterprise" && v.id !== "custom"
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-verifai-grid">

@@ -51,6 +51,8 @@ export async function copilotRoutes(app: FastifyInstance): Promise<void> {
     const answer = await askReconciliationCopilot({
       title: task.title,
       vertical: task.vertical,
+      customVerticalLabel: task.customVerticalLabel,
+      deliverableFormat: task.deliverableFormat,
       description: task.description,
       summary: task.reconciliationSummary,
       checklist: task.checklist,
@@ -129,6 +131,9 @@ export async function copilotRoutes(app: FastifyInstance): Promise<void> {
     const { reportMarkdown, reportHash } = await generateReconciliationReport({
       taskId: task.id,
       vertical: task.vertical,
+      customVerticalLabel: task.customVerticalLabel,
+      deliverableFormat: task.deliverableFormat,
+      description: task.description,
       title: task.title,
       summary: task.reconciliationSummary,
       checklist: task.checklist,

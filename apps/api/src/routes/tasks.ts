@@ -18,12 +18,17 @@ const uploadedFileSchema = z.object({
   filename: z.string().min(1).max(255).trim(),
   mimeType: z.string().min(1).max(128).trim(),
   base64: z.string().min(4).max(12_000_000),
+  role: z.enum(["primary", "reference", "attachment"]).optional(),
 });
 
 const createTaskSchema = z.object({
+  mode: z.enum(["general", "reconcile"]).optional().default("general"),
   title: z.string().min(3).max(180).trim(),
   vertical: z.enum(TASK_VERTICAL_IDS).default("insurance_claims"),
-  description: z.string().min(5).max(4000).trim(),
+  customVerticalLabel: z.string().max(120).trim().optional(),
+  deliverableFormat: z.string().min(2).max(120).trim().optional().default("Verified Audit Report"),
+  deadlineAt: z.string().datetime().optional().nullable(),
+  description: z.string().min(10).max(8000).trim(),
   bountyUsdc: z.coerce.number().positive().max(1_000_000),
   bountyAsset: z.enum(SUPPORTED_SETTLEMENT_ASSETS).default("USDC"),
   invoiceFilename: z.string().min(1).max(255).trim().optional(),
@@ -32,6 +37,7 @@ const createTaskSchema = z.object({
   ledgerRaw: z.string().max(2_000_000).optional(),
   invoiceFile: uploadedFileSchema.optional(),
   ledgerFile: uploadedFileSchema.optional(),
+  attachments: z.array(uploadedFileSchema).max(10).optional().default([]),
   checklistLabels: z.array(z.string().min(2).max(240).trim()).min(1).max(15),
 });
 
@@ -71,6 +77,9 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
         workerId: reconciliationTasks.workerId,
         title: reconciliationTasks.title,
         vertical: reconciliationTasks.vertical,
+        customVerticalLabel: reconciliationTasks.customVerticalLabel,
+        deliverableFormat: reconciliationTasks.deliverableFormat,
+        deadlineAt: reconciliationTasks.deadlineAt,
         description: reconciliationTasks.description,
         bountyUsdc: reconciliationTasks.bountyUsdc,
         bountyAsset: reconciliationTasks.bountyAsset,
@@ -102,58 +111,169 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: "Invalid task payload", details: parsed.error.flatten() });
     }
 
-    const primaryBuffer = parsed.data.invoiceFile
-      ? Buffer.from(parsed.data.invoiceFile.base64, "base64")
-      : Buffer.from(parsed.data.invoiceRaw ?? "", "utf8");
-    const referenceBuffer = parsed.data.ledgerFile
-      ? Buffer.from(parsed.data.ledgerFile.base64, "base64")
-      : Buffer.from(parsed.data.ledgerRaw ?? "", "utf8");
-
-    if (primaryBuffer.byteLength < 3 || referenceBuffer.byteLength < 3) {
+    if (parsed.data.vertical === "custom" && !parsed.data.customVerticalLabel?.trim()) {
       return reply
         .code(400)
-        .send({ error: "Both primary and reference documents are required" });
+        .send({ error: "Provide a custom workflow name when Custom Workflow is selected" });
     }
 
-    const invoiceFilename =
-      parsed.data.invoiceFile?.filename || parsed.data.invoiceFilename || "primary_records.csv";
-    const ledgerFilename =
-      parsed.data.ledgerFile?.filename || parsed.data.ledgerFilename || "reference_ledger.csv";
-    const invoiceMime = parsed.data.invoiceFile?.mimeType || "text/plain";
-    const ledgerMime = parsed.data.ledgerFile?.mimeType || "text/plain";
+    const isReconcileMode =
+      parsed.data.mode === "reconcile" ||
+      Boolean(
+        (parsed.data.invoiceFile || parsed.data.invoiceRaw?.trim()) &&
+          (parsed.data.ledgerFile || parsed.data.ledgerRaw?.trim())
+      );
 
-    let invoiceText: string;
-    let ledgerText: string;
-    let invoiceData;
-    let ledgerData;
+    const oracleSnapshot = await getReflectorOracleRates();
+    const filesToVault: Array<{
+      role: "primary" | "reference" | "attachment";
+      filename: string;
+      mimeType: string;
+      data: Buffer;
+    }> = [];
+
+    let invoiceFilename = "work_brief.txt";
+    let ledgerFilename = "acceptance_criteria.txt";
+    let invoiceData: ReturnType<typeof parseFinancialRecords> = [];
+    let ledgerData: ReturnType<typeof parseFinancialRecords> = [];
+    let reconciliationSummary: ReturnType<typeof reconcileRecords>;
+
     try {
-      invoiceText = parsed.data.invoiceFile
-        ? await extractTextFromUploadedFile(invoiceFilename, invoiceMime, primaryBuffer)
-        : (parsed.data.invoiceRaw ?? "");
-      ledgerText = parsed.data.ledgerFile
-        ? await extractTextFromUploadedFile(ledgerFilename, ledgerMime, referenceBuffer)
-        : (parsed.data.ledgerRaw ?? "");
+      if (isReconcileMode) {
+        const primaryBuffer = parsed.data.invoiceFile
+          ? Buffer.from(parsed.data.invoiceFile.base64, "base64")
+          : Buffer.from(parsed.data.invoiceRaw ?? "", "utf8");
+        const referenceBuffer = parsed.data.ledgerFile
+          ? Buffer.from(parsed.data.ledgerFile.base64, "base64")
+          : Buffer.from(parsed.data.ledgerRaw ?? "", "utf8");
 
-      invoiceData = parseFinancialRecords(invoiceText);
-      ledgerData = parseFinancialRecords(ledgerText);
+        if (primaryBuffer.byteLength < 3 || referenceBuffer.byteLength < 3) {
+          return reply
+            .code(400)
+            .send({ error: "Auto-Compare mode requires both a primary and a reference dataset" });
+        }
+
+        invoiceFilename =
+          parsed.data.invoiceFile?.filename || parsed.data.invoiceFilename || "primary_records.csv";
+        ledgerFilename =
+          parsed.data.ledgerFile?.filename || parsed.data.ledgerFilename || "reference_ledger.csv";
+        const invoiceMime = parsed.data.invoiceFile?.mimeType || "text/plain";
+        const ledgerMime = parsed.data.ledgerFile?.mimeType || "text/plain";
+
+        const invoiceText = parsed.data.invoiceFile
+          ? await extractTextFromUploadedFile(invoiceFilename, invoiceMime, primaryBuffer)
+          : (parsed.data.invoiceRaw ?? "");
+        const ledgerText = parsed.data.ledgerFile
+          ? await extractTextFromUploadedFile(ledgerFilename, ledgerMime, referenceBuffer)
+          : (parsed.data.ledgerRaw ?? "");
+
+        invoiceData = parseFinancialRecords(invoiceText);
+        ledgerData = parseFinancialRecords(ledgerText);
+        reconciliationSummary = reconcileRecords(
+          invoiceData,
+          ledgerData,
+          parsed.data.bountyAsset,
+          oracleSnapshot
+        );
+
+        filesToVault.push(
+          { role: "primary", filename: invoiceFilename, mimeType: invoiceMime, data: primaryBuffer },
+          { role: "reference", filename: ledgerFilename, mimeType: ledgerMime, data: referenceBuffer }
+        );
+
+        for (const att of parsed.data.attachments) {
+          filesToVault.push({
+            role: "attachment",
+            filename: att.filename,
+            mimeType: att.mimeType,
+            data: Buffer.from(att.base64, "base64"),
+          });
+        }
+      } else {
+        // Flexible Document Packet / Custom Brief mode (0 to 10 encrypted files)
+        const allFiles = [
+          ...(parsed.data.invoiceFile ? [parsed.data.invoiceFile] : []),
+          ...(parsed.data.ledgerFile ? [parsed.data.ledgerFile] : []),
+          ...parsed.data.attachments,
+        ].slice(0, 10);
+
+        if (allFiles.length > 0) {
+          invoiceFilename = allFiles[0].filename;
+          ledgerFilename = allFiles[1]?.filename || `${allFiles.length} encrypted file(s)`;
+        }
+
+        const extractedItems: ReturnType<typeof parseFinancialRecords> = [];
+        for (let idx = 0; idx < allFiles.length; idx += 1) {
+          const f = allFiles[idx];
+          const buf = Buffer.from(f.base64, "base64");
+          const role = idx === 0 ? "primary" : f.role ?? "attachment";
+          filesToVault.push({
+            role,
+            filename: f.filename,
+            mimeType: f.mimeType,
+            data: buf,
+          });
+          try {
+            const text = await extractTextFromUploadedFile(f.filename, f.mimeType, buf);
+            if (text.trim().length > 0) {
+              const items = parseFinancialRecords(text);
+              extractedItems.push(...items.slice(0, 100));
+            }
+          } catch {
+            extractedItems.push({
+              id: `DOC-${idx + 1}`,
+              date: new Date().toISOString().slice(0, 10),
+              counterparty: f.filename,
+              description: `Encrypted attachment (${f.mimeType}, ${Math.max(1, Math.round(buf.byteLength / 1024))} KB)`,
+              amount: 0,
+              currency: parsed.data.bountyAsset,
+            });
+          }
+        }
+
+        if (parsed.data.invoiceRaw?.trim()) {
+          const rawBuf = Buffer.from(parsed.data.invoiceRaw.trim(), "utf8");
+          filesToVault.push({
+            role: allFiles.length === 0 ? "primary" : "attachment",
+            filename: parsed.data.invoiceFilename || "work_notes.txt",
+            mimeType: "text/plain",
+            data: rawBuf,
+          });
+          try {
+            extractedItems.push(...parseFinancialRecords(parsed.data.invoiceRaw.trim()).slice(0, 100));
+          } catch {
+            // Keep brief description as context
+          }
+        }
+
+        invoiceData = extractedItems;
+        ledgerData = [];
+        const totalAmt = Number(
+          extractedItems.reduce((sum, r) => sum + (Number.isFinite(r.amount) ? r.amount : 0), 0).toFixed(2)
+        );
+        reconciliationSummary = {
+          totalInvoices: extractedItems.length,
+          totalLedgerRows: 0,
+          invoiceTotalAmount: totalAmt,
+          ledgerTotalAmount: 0,
+          netVariance: 0,
+          matchedCount: 0,
+          discrepancies: [],
+        };
+      }
     } catch (err) {
       return reply.code(400).send({
         error: err instanceof Error ? err.message : "Failed to parse uploaded documents",
       });
     }
 
-    const oracleSnapshot = await getReflectorOracleRates();
-    const reconciliationSummary = reconcileRecords(
-      invoiceData,
-      ledgerData,
-      parsed.data.bountyAsset,
-      oracleSnapshot
-    );
     const checklist = parsed.data.checklistLabels.map((label, idx) => ({
       id: `chk-${idx + 1}`,
       label,
       completed: false,
     }));
+
+    const deadlineDate = parsed.data.deadlineAt ? new Date(parsed.data.deadlineAt) : null;
 
     const [created] = await db
       .insert(reconciliationTasks)
@@ -161,6 +281,10 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
         creatorId: user.id,
         title: parsed.data.title,
         vertical: parsed.data.vertical,
+        customVerticalLabel:
+          parsed.data.vertical === "custom" ? parsed.data.customVerticalLabel?.trim() || null : null,
+        deliverableFormat: parsed.data.deliverableFormat,
+        deadlineAt: deadlineDate && !Number.isNaN(deadlineDate.getTime()) ? deadlineDate : null,
         description: parsed.data.description,
         bountyUsdc: parsed.data.bountyUsdc.toFixed(2),
         bountyAsset: parsed.data.bountyAsset,
@@ -175,22 +299,17 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       })
       .returning();
 
-    const documents = await Promise.all([
-      storeEncryptedDocument({
-        taskId: created.id,
-        role: "primary",
-        filename: invoiceFilename,
-        mimeType: invoiceMime,
-        data: primaryBuffer,
-      }),
-      storeEncryptedDocument({
-        taskId: created.id,
-        role: "reference",
-        filename: ledgerFilename,
-        mimeType: ledgerMime,
-        data: referenceBuffer,
-      }),
-    ]);
+    const documents = await Promise.all(
+      filesToVault.map((f) =>
+        storeEncryptedDocument({
+          taskId: created.id,
+          role: f.role,
+          filename: f.filename,
+          mimeType: f.mimeType,
+          data: f.data,
+        })
+      )
+    );
 
     return reply.code(201).send({ task: created, documents });
   });

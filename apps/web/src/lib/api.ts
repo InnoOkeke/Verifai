@@ -263,6 +263,9 @@ export interface ReconciliationTask {
   workerId: string | null;
   title: string;
   vertical: string;
+  customVerticalLabel?: string | null;
+  deliverableFormat?: string | null;
+  deadlineAt?: string | null;
   description: string;
   bountyUsdc: string;
   bountyAsset: SupportedSettlementAsset;

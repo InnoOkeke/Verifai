@@ -765,7 +765,9 @@ const TaskWorkspacePage = (): React.JSX.Element => {
           </div>
           <div className="flex items-center gap-3 text-xs shrink-0">
             <span className="hidden md:inline rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-emerald-300 font-medium">
-              {verticalMeta.label}
+              {task.vertical === "custom" && task.customVerticalLabel
+                ? task.customVerticalLabel
+                : verticalMeta.label}
             </span>
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-zinc-200 capitalize">
               {task.status.replace(/_/g, " ")}
@@ -812,6 +814,25 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </button>
           </div>
         )}
+
+        <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-start justify-between gap-4 text-xs">
+          <div className="space-y-1 max-w-3xl">
+            <div className="font-semibold text-zinc-200">Work Brief &amp; Rules</div>
+            <p className="text-zinc-400 leading-relaxed whitespace-pre-wrap">{task.description}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-[11px]">
+            {task.deliverableFormat && (
+              <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 text-zinc-300">
+                Deliverable: {task.deliverableFormat}
+              </span>
+            )}
+            {task.deadlineAt && (
+              <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 text-zinc-300">
+                SLA Due: {new Date(task.deadlineAt).toLocaleDateString()}
+              </span>
+            )}
+          </div>
+        </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <MetricCard
