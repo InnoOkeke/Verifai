@@ -35,7 +35,7 @@ Verifai combines **vertical AI Copilots** with **Stellar's programmable financia
 
 ## 2. Supported B2B Verticals
 
-Aligned with Y Combinator's Request for Startups on AI-powered expert work, plus a **Custom Workflow** engine:
+Purpose-built operational SOPs, verification rubrics, and conditional escrow across eight high-value enterprise domains, plus a **Custom Workflow** engine:
 
 | Tier | Vertical | Core Verification Workflow |
 | :--- | :--- | :--- |
@@ -281,7 +281,7 @@ verifai/
 │   │   │   │   ├── stellar.ts      # Soroban SAC + Horizon x402 payment verifier
 │   │   │   │   ├── trustlessWork.ts# Trustless Work single-release deployer & helper client
 │   │   │   │   ├── vault.ts        # AES-256-GCM encryption, PDF/Excel parser, Blob vault & auto-purge
-│   │   │   │   ├── verticals.ts    # 8 YC B2B verticals + Custom Workflow definitions
+│   │   │   │   ├── verticals.ts    # 8 enterprise B2B verticals + Custom Workflow definitions
 │   │   │   │   └── zkCompliance.ts # Noir ZK compliance prover & verifier
 │   │   │   └── routes/             # auth, tasks, copilot, escrow, integrations, relayer
 │   │   └── Dockerfile

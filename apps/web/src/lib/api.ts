@@ -156,6 +156,11 @@ export interface EscrowPlatformConfig {
 export interface SmartAccountBalancesResponse {
   accountId: string | null;
   balances: Record<SupportedSettlementAsset, string>;
+  usdValues?: Record<SupportedSettlementAsset, string>;
+  usdPrices?: Record<SupportedSettlementAsset, number>;
+  totalUsdBalance?: string;
+  oracleProvider?: string;
+  oracleFetchedAt?: string;
 }
 
 export interface OraclePricePoint {

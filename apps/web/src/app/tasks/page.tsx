@@ -209,10 +209,14 @@ const TasksPage = (): React.JSX.Element => {
   const workerCompletedTasks = workerMyTasks.filter(
     (t) => t.status === "completed" || t.status === "resolved"
   );
-  const workerTotalEarned = workerCompletedTasks.reduce(
-    (acc, t) => acc + Number(t.bountyUsdc || 0),
-    0
-  );
+  const workerTotalEarned = workerCompletedTasks.reduce((acc, t) => {
+    const asset = (t.bountyAsset || "USDC").toUpperCase();
+    const usdRate =
+      oracleRates?.rates[asset]?.usdPrice ??
+      (asset === "EURC" ? oracleRates?.rates.EUR?.usdPrice : undefined) ??
+      1;
+    return acc + Number(t.bountyUsdc || 0) * usdRate;
+  }, 0);
 
   const businessNeedsAction = tasks.filter(
     (t) =>
@@ -264,6 +268,33 @@ const TasksPage = (): React.JSX.Element => {
   const eurcBalance = balances?.balances.EURC ?? "0.00";
   const pyusdBalance = balances?.balances.PYUSD ?? "0.00";
 
+  const usdcUsdPrice =
+    balances?.usdPrices?.USDC ?? oracleRates?.rates.USDC?.usdPrice ?? 1;
+  const eurcUsdPrice =
+    balances?.usdPrices?.EURC ??
+    oracleRates?.rates.EURC?.usdPrice ??
+    oracleRates?.rates.EUR?.usdPrice ??
+    1;
+  const pyusdUsdPrice =
+    balances?.usdPrices?.PYUSD ?? oracleRates?.rates.PYUSD?.usdPrice ?? 1;
+
+  const usdcUsdValue =
+    balances?.usdValues?.USDC ?? (Number(usdcBalance) * usdcUsdPrice).toFixed(2);
+  const eurcUsdValue =
+    balances?.usdValues?.EURC ?? (Number(eurcBalance) * eurcUsdPrice).toFixed(2);
+  const pyusdUsdValue =
+    balances?.usdValues?.PYUSD ?? (Number(pyusdBalance) * pyusdUsdPrice).toFixed(2);
+
+  const computedTotalUsd = balances?.totalUsdBalance
+    ? Number(balances.totalUsdBalance)
+    : Number(usdcBalance) * usdcUsdPrice +
+      Number(eurcBalance) * eurcUsdPrice +
+      Number(pyusdBalance) * pyusdUsdPrice;
+  const formattedTotalUsd = computedTotalUsd.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
   return (
     <div className="min-h-screen flex flex-col bg-verifai-grid">
       <header className="sticky top-0 z-20 border-b border-zinc-800/90 bg-[#070a0f]/95 backdrop-blur-xl">
@@ -294,7 +325,8 @@ const TasksPage = (): React.JSX.Element => {
                 className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 bg-[#0c111b] px-3.5 py-2 text-zinc-200 hover:border-zinc-700 transition-colors"
               >
                 <Fingerprint className="h-4 w-4 text-emerald-400" />
-                <span className="font-semibold tabular-nums">${usdcBalance}</span>
+                <span className="font-semibold tabular-nums">${formattedTotalUsd}</span>
+                <span className="text-[11px] font-medium text-zinc-500">USD</span>
                 <span className="hidden sm:inline text-zinc-600">|</span>
                 <span className="hidden sm:inline font-mono text-xs text-zinc-400">
                   {user.smartAccountId.slice(0, 5)}...{user.smartAccountId.slice(-4)}
@@ -391,9 +423,10 @@ const TasksPage = (): React.JSX.Element => {
               </button>
             </div>
             <div className="mt-2 font-display text-2xl font-semibold tabular-nums text-emerald-400">
-              ${usdcBalance} <span className="text-xs font-medium text-zinc-500">USDC</span>
+              ${formattedTotalUsd} <span className="text-xs font-medium text-zinc-500">USD</span>
             </div>
-            <div className="mt-1.5 flex items-center gap-3 tabular-nums text-xs text-zinc-500">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums text-[11px] text-zinc-500">
+              <span>USDC {usdcBalance}</span>
               <span>EURC {eurcBalance}</span>
               <span>PYUSD {pyusdBalance}</span>
             </div>
@@ -712,23 +745,52 @@ const TasksPage = (): React.JSX.Element => {
               </button>
             </div>
 
+            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[11px] font-medium text-zinc-400">
+                  Total Combined Balance
+                </div>
+                <div className="mt-1 font-display text-2xl font-semibold tabular-nums text-emerald-400">
+                  ${formattedTotalUsd}{" "}
+                  <span className="text-xs font-medium text-zinc-500">USD</span>
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="inline-block rounded-md border border-zinc-800 bg-[#0c111b] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                  Reflector SEP-40
+                </span>
+                <div className="mt-1 tabular-nums text-[11px] text-zinc-500">
+                  1 EURC = ${eurcUsdPrice.toFixed(4)}
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
                 <div className="text-[10px] font-medium text-zinc-500">USDC</div>
-                <div className="mt-1 font-mono text-sm font-semibold text-emerald-400">
+                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
                   {usdcBalance}
+                </div>
+                <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
+                  ${usdcUsdValue} USD
                 </div>
               </div>
               <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
                 <div className="text-[10px] font-medium text-zinc-500">EURC</div>
-                <div className="mt-1 font-mono text-sm font-semibold text-zinc-100">
+                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
                   {eurcBalance}
+                </div>
+                <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
+                  ${eurcUsdValue} USD
                 </div>
               </div>
               <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
                 <div className="text-[10px] font-medium text-zinc-500">PYUSD</div>
-                <div className="mt-1 font-mono text-sm font-semibold text-zinc-100">
+                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
                   {pyusdBalance}
+                </div>
+                <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
+                  ${pyusdUsdValue} USD
                 </div>
               </div>
             </div>

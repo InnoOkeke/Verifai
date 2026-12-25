@@ -84,24 +84,47 @@ function getSorobanRpc(): { server: rpc.Server; networkPassphrase: string } {
   return { server: new rpc.Server(rpcUrl), networkPassphrase };
 }
 
+interface SmartAccountBalancePayload {
+  accountId: string | null;
+  balances: Record<string, string>;
+  usdValues: Record<string, string>;
+  usdPrices: Record<string, number>;
+  totalUsdBalance: string;
+  oracleProvider: string;
+  oracleFetchedAt: string;
+}
+
 const BALANCE_CACHE_TTL_MS = 30_000;
 const balanceCache = new Map<
   string,
-  { expiresAt: number; payload: { accountId: string; balances: Record<string, string> } }
+  { expiresAt: number; payload: SmartAccountBalancePayload }
 >();
 
 const BLEND_CACHE_TTL_MS = 60_000;
 let blendPoolCache: { expiresAt: number; payload: Record<string, unknown> } | null = null;
 
 export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
-  // === 0. Live On-Chain Smart Account Token Balances (USDC / EURC / PYUSD) ===
+  // === 0. Live On-Chain Smart Account Token Balances (USDC / EURC / PYUSD -> Combined USD via Reflector Oracle) ===
   app.get("/v1/smart-account/balances", async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
 
     const accountId = user.smartAccountId || user.stellarAddress;
     if (!accountId) {
-      return reply.send({ accountId: null, balances: { USDC: "0.00", EURC: "0.00", PYUSD: "0.00" } });
+      const oracle = await getReflectorOracleRates().catch(() => null);
+      return reply.send({
+        accountId: null,
+        balances: { USDC: "0.00", EURC: "0.00", PYUSD: "0.00" },
+        usdValues: { USDC: "0.00", EURC: "0.00", PYUSD: "0.00" },
+        usdPrices: {
+          USDC: oracle?.rates.USDC?.usdPrice ?? 1,
+          EURC: oracle?.rates.EURC?.usdPrice ?? oracle?.rates.EUR?.usdPrice ?? 1,
+          PYUSD: oracle?.rates.PYUSD?.usdPrice ?? 1,
+        },
+        totalUsdBalance: "0.00",
+        oracleProvider: oracle?.provider ?? "Reflector SEP-40 (Soroban)",
+        oracleFetchedAt: oracle?.fetchedAt ?? new Date().toISOString(),
+      });
     }
 
     const query = request.query as { refresh?: string };
@@ -112,10 +135,12 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const { server, networkPassphrase } = getSorobanRpc();
+    const numericBalances: Record<string, number> = {};
     const balances: Record<string, string> = {};
 
-    await Promise.all(
-      SUPPORTED_SETTLEMENT_ASSETS.map(async (symbol) => {
+    const [oracleSnapshot] = await Promise.all([
+      getReflectorOracleRates(),
+      ...SUPPORTED_SETTLEMENT_ASSETS.map(async (symbol) => {
         const meta = SETTLEMENT_ASSETS[symbol];
         const sacId =
           meta.sacAddress || new Asset(meta.symbol, meta.issuer).contractId(networkPassphrase);
@@ -131,17 +156,45 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
           const sim = await server.simulateTransaction(tx);
           if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
             const raw = BigInt(scValToNative(sim.result.retval));
-            balances[symbol] = (Number(raw) / 10_000_000).toFixed(2);
+            const amount = Number(raw) / 10_000_000;
+            numericBalances[symbol] = amount;
+            balances[symbol] = amount.toFixed(2);
           } else {
+            numericBalances[symbol] = 0;
             balances[symbol] = "0.00";
           }
         } catch {
+          numericBalances[symbol] = 0;
           balances[symbol] = "0.00";
         }
-      })
-    );
+      }),
+    ]);
 
-    const payload = { accountId, balances };
+    const usdPrices: Record<string, number> = {};
+    const usdValues: Record<string, string> = {};
+    let totalUsd = 0;
+
+    for (const symbol of SUPPORTED_SETTLEMENT_ASSETS) {
+      const rate =
+        oracleSnapshot.rates[symbol]?.usdPrice ??
+        (symbol === "EURC" ? oracleSnapshot.rates.EUR?.usdPrice : undefined) ??
+        1;
+      const tokenAmount = numericBalances[symbol] ?? 0;
+      const usdAmount = tokenAmount * rate;
+      usdPrices[symbol] = Number(rate.toFixed(6));
+      usdValues[symbol] = usdAmount.toFixed(2);
+      totalUsd += usdAmount;
+    }
+
+    const payload: SmartAccountBalancePayload = {
+      accountId,
+      balances,
+      usdValues,
+      usdPrices,
+      totalUsdBalance: totalUsd.toFixed(2),
+      oracleProvider: oracleSnapshot.provider,
+      oracleFetchedAt: oracleSnapshot.fetchedAt,
+    };
     balanceCache.set(accountId, {
       expiresAt: Date.now() + BALANCE_CACHE_TTL_MS,
       payload,
