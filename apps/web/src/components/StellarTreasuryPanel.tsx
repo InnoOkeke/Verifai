@@ -9,8 +9,10 @@ import {
   type CctpConfigResponse,
 } from "@/lib/api";
 import { signAndSubmitSorobanXdr } from "@/lib/stellarWallet";
+import { supplyBlendWithPasskey } from "@/lib/smartAccountEscrow";
 
 interface StellarTreasuryPanelProps {
+  userSmartAccountId?: string | null;
   userStellarAddress: string | null;
   defaultAmount: string;
 }
@@ -26,6 +28,7 @@ interface IrisResponse {
 }
 
 export const StellarTreasuryPanel = ({
+  userSmartAccountId,
   userStellarAddress,
   defaultAmount,
 }: StellarTreasuryPanelProps): React.JSX.Element => {
@@ -124,29 +127,41 @@ export const StellarTreasuryPanel = ({
     e: React.FormEvent<HTMLFormElement>
   ): Promise<void> => {
     e.preventDefault();
-    if (!userStellarAddress) {
-      setError("Connect your Stellar wallet (Varial / MetaMask) to supply to Blend v2.1.");
+    if (!userSmartAccountId && !userStellarAddress) {
+      setError("Passkey Smart Account is required to supply to Blend v2.1.");
       return;
     }
     setError(null);
     setSuccess(null);
     setBusy(true);
     try {
-      const built = await apiFetch<{ unsignedTransaction: string }>(
-        "/v1/integrations/blend/supply-xdr",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            signerAddress: userStellarAddress,
-            amountUsdc: Number(supplyAmount),
-          }),
-        }
-      );
-      const hash = await signAndSubmitSorobanXdr({
-        unsignedTransaction: built.unsignedTransaction,
-        address: userStellarAddress,
-      });
-      setSuccess(`Supplied ${supplyAmount} USDC to Blend v2.1 Pool (${hash.slice(0, 10)}...)`);
+      if (userSmartAccountId && blendPool) {
+        const res = await supplyBlendWithPasskey({
+          poolId: blendPool.poolId,
+          usdcReserveContract: blendPool.usdcReserveContract,
+          smartAccountId: userSmartAccountId,
+          amountUsdc: Number(supplyAmount),
+        });
+        setSuccess(
+          `Supplied ${supplyAmount} USDC from your Smart Account to Blend v2.1 (${res.hash.slice(0, 10)}...)`
+        );
+      } else if (userStellarAddress) {
+        const built = await apiFetch<{ unsignedTransaction: string }>(
+          "/v1/integrations/blend/supply-xdr",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              signerAddress: userStellarAddress,
+              amountUsdc: Number(supplyAmount),
+            }),
+          }
+        );
+        const hash = await signAndSubmitSorobanXdr({
+          unsignedTransaction: built.unsignedTransaction,
+          address: userStellarAddress,
+        });
+        setSuccess(`Supplied ${supplyAmount} USDC to Blend v2.1 Pool (${hash.slice(0, 10)}...)`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to supply USDC to Blend v2.1");
     } finally {

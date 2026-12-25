@@ -6,7 +6,6 @@ import Link from "next/link";
 import clsx from "clsx";
 import {
   Plus,
-  Wallet,
   LogOut,
   ArrowRight,
   AlertTriangle,
@@ -16,6 +15,9 @@ import {
   ShieldCheck,
   Search,
   X,
+  Copy,
+  Check,
+  RefreshCw,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
@@ -24,10 +26,10 @@ import {
   apiFetch,
   type OracleSnapshot,
   type ReconciliationTask,
+  type SmartAccountBalancesResponse,
   type SupportedSettlementAsset,
   type User,
 } from "@/lib/api";
-import { connectStellarWallet } from "@/lib/stellarWallet";
 import { createPasskeySmartAccount } from "@/lib/smartAccount";
 import { getVerticalMeta, YC_VERTICALS, type TaskVerticalId } from "@/lib/verticals";
 
@@ -72,6 +74,9 @@ const TasksPage = (): React.JSX.Element => {
   const [user, setUser] = useState<User | null>(null);
   const [tasks, setTasks] = useState<ReconciliationTask[]>([]);
   const [oracleRates, setOracleRates] = useState<OracleSnapshot | null>(null);
+  const [balances, setBalances] = useState<SmartAccountBalancesResponse | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState<boolean>(false);
+  const [refreshingBal, setRefreshingBal] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState<boolean>(false);
@@ -99,12 +104,14 @@ const TasksPage = (): React.JSX.Element => {
     try {
       const me = await apiFetch<{ user: User }>("/v1/auth/me");
       setUser(me.user);
-      const [res, oracle] = await Promise.all([
+      const [res, oracle, bal] = await Promise.all([
         apiFetch<{ tasks: ReconciliationTask[] }>("/v1/tasks"),
         apiFetch<OracleSnapshot>("/v1/oracle/rates").catch(() => null),
+        apiFetch<SmartAccountBalancesResponse>("/v1/smart-account/balances").catch(() => null),
       ]);
       setTasks(res.tasks);
       setOracleRates(oracle);
+      setBalances(bal);
     } catch {
       router.replace("/login");
     } finally {
@@ -133,17 +140,26 @@ const TasksPage = (): React.JSX.Element => {
     }
   };
 
-  const handleBindWallet = async (): Promise<void> => {
-    setError(null);
+  const handleCopySmartAccount = async (): Promise<void> => {
+    if (!user?.smartAccountId) return;
     try {
-      const addr = await connectStellarWallet();
-      const res = await apiFetch<{ user: User }>("/v1/auth/wallet", {
-        method: "PATCH",
-        body: JSON.stringify({ stellarAddress: addr }),
-      });
-      setUser(res.user);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect Stellar wallet");
+      await navigator.clipboard.writeText(user.smartAccountId);
+      setCopiedAddr(true);
+      setTimeout(() => setCopiedAddr(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleRefreshBalances = async (): Promise<void> => {
+    setRefreshingBal(true);
+    try {
+      const bal = await apiFetch<SmartAccountBalancesResponse>("/v1/smart-account/balances");
+      setBalances(bal);
+    } catch {
+      // Ignore refresh failure
+    } finally {
+      setRefreshingBal(false);
     }
   };
 
@@ -296,7 +312,81 @@ const TasksPage = (): React.JSX.Element => {
                 }
               )}
             >
-              {isBusiness ? (
+              {user.smartAccountId && (
+          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                <Fingerprint className="h-4 w-4 text-sky-400 shrink-0" />
+                <span>
+                  {isBusiness
+                    ? "Operator Passkey Smart Account (Air-Gapped from Corporate Treasury)"
+                    : "Worker Passkey Smart Account (Gasless Payout Account)"}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400">
+                {isBusiness
+                  ? "Fund this Smart Account from your company treasury or exchange with exact task budgets. Escrow deployment, locking, approval, and release sign with 1-click Passkey."
+                  : "All completed work order payouts settle directly to this Smart Account on Soroban with zero XLM gas fees."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <code className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 font-mono text-[11px] text-zinc-300 break-all">
+                  {user.smartAccountId}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySmartAccount()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#070a0f] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
+                >
+                  {copiedAddr ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" /> Copy Address
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 border-t md:border-t-0 md:border-l border-zinc-800 pt-3 md:pt-0 md:pl-5">
+              <div className="grid grid-cols-3 gap-4 text-right font-mono text-xs">
+                <div>
+                  <div className="text-[10px] text-zinc-500">USDC</div>
+                  <div className="font-semibold text-emerald-400">
+                    {balances?.balances.USDC ?? "0.00"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500">EURC</div>
+                  <div className="font-semibold text-zinc-200">
+                    {balances?.balances.EURC ?? "0.00"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500">PYUSD</div>
+                  <div className="font-semibold text-zinc-200">
+                    {balances?.balances.PYUSD ?? "0.00"}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshBalances()}
+                disabled={refreshingBal}
+                className="rounded-lg border border-zinc-800 bg-[#070a0f] p-2 text-zinc-400 hover:text-zinc-100"
+                title="Refresh live Soroban token balances"
+              >
+                <RefreshCw
+                  className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isBusiness ? (
                 <>
                   <Building2 className="h-3.5 w-3.5" /> Business Console
                 </>
@@ -310,16 +400,30 @@ const TasksPage = (): React.JSX.Element => {
 
           <div className="flex items-center gap-3 text-xs">
             {user.smartAccountId ? (
-              <a
-                href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 font-mono text-sky-300 hover:bg-sky-500/20"
-                title="View your Passkey Smart Account on Stellar Expert"
-              >
-                <Fingerprint className="h-3.5 w-3.5" />
-                {user.smartAccountId.slice(0, 5)}...{user.smartAccountId.slice(-4)}
-              </a>
+              <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-[#0c111b] overflow-hidden">
+                <a
+                  href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-sky-300 hover:bg-zinc-900"
+                  title="View your Passkey Smart Account on Stellar Expert"
+                >
+                  <Fingerprint className="h-3.5 w-3.5" />
+                  {user.smartAccountId.slice(0, 5)}...{user.smartAccountId.slice(-4)}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySmartAccount()}
+                  className="border-l border-zinc-800 px-2.5 py-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+                  title="Copy Smart Account address to top up funds"
+                >
+                  {copiedAddr ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
             ) : (
               <button
                 type="button"
@@ -331,24 +435,6 @@ const TasksPage = (): React.JSX.Element => {
                 {passkeyBusy ? "Deploying..." : "Create Passkey Account"}
               </button>
             )}
-            {user.stellarAddress ? (
-              <button
-                type="button"
-                onClick={() => void handleBindWallet()}
-                className="rounded-lg border border-zinc-800 bg-[#0c111b] px-3 py-1.5 font-mono text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
-                title="Connected Stellar wallet (click to switch)"
-              >
-                {user.stellarAddress.slice(0, 6)}...{user.stellarAddress.slice(-4)}
-              </button>
-            ) : isBusiness ? (
-              <button
-                type="button"
-                onClick={() => void handleBindWallet()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-[#0c111b] px-3 py-1.5 font-medium text-zinc-200 hover:border-zinc-600"
-              >
-                <Wallet className="h-3.5 w-3.5 text-zinc-400" /> Connect Funding Wallet
-              </button>
-            ) : null}
             {isBusiness && (
               <button
                 type="button"
@@ -406,6 +492,80 @@ const TasksPage = (): React.JSX.Element => {
           </div>
         </div>
 
+        {user.smartAccountId && (
+          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                <Fingerprint className="h-4 w-4 text-sky-400 shrink-0" />
+                <span>
+                  {isBusiness
+                    ? "Operator Passkey Smart Account (Air-Gapped from Corporate Treasury)"
+                    : "Worker Passkey Smart Account (Gasless Payout Account)"}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400">
+                {isBusiness
+                  ? "Fund this Smart Account from your company treasury or exchange with exact task budgets. Escrow deployment, locking, approval, and release sign with 1-click Passkey."
+                  : "All completed work order payouts settle directly to this Smart Account on Soroban with zero XLM gas fees."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <code className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 font-mono text-[11px] text-zinc-300 break-all">
+                  {user.smartAccountId}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySmartAccount()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#070a0f] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
+                >
+                  {copiedAddr ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" /> Copy Address
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 border-t md:border-t-0 md:border-l border-zinc-800 pt-3 md:pt-0 md:pl-5">
+              <div className="grid grid-cols-3 gap-4 text-right font-mono text-xs">
+                <div>
+                  <div className="text-[10px] text-zinc-500">USDC</div>
+                  <div className="font-semibold text-emerald-400">
+                    {balances?.balances.USDC ?? "0.00"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500">EURC</div>
+                  <div className="font-semibold text-zinc-200">
+                    {balances?.balances.EURC ?? "0.00"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500">PYUSD</div>
+                  <div className="font-semibold text-zinc-200">
+                    {balances?.balances.PYUSD ?? "0.00"}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshBalances()}
+                disabled={refreshingBal}
+                className="rounded-lg border border-zinc-800 bg-[#070a0f] p-2 text-zinc-400 hover:text-zinc-100"
+                title="Refresh live Soroban token balances"
+              >
+                <RefreshCw
+                  className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
         {isBusiness ? (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <SummaryStat label="Company Work Orders" value={String(tasks.length)} />
@@ -439,7 +599,81 @@ const TasksPage = (): React.JSX.Element => {
         )}
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2">
-          {isBusiness ? (
+          {user.smartAccountId && (
+          <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                <Fingerprint className="h-4 w-4 text-sky-400 shrink-0" />
+                <span>
+                  {isBusiness
+                    ? "Operator Passkey Smart Account (Air-Gapped from Corporate Treasury)"
+                    : "Worker Passkey Smart Account (Gasless Payout Account)"}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400">
+                {isBusiness
+                  ? "Fund this Smart Account from your company treasury or exchange with exact task budgets. Escrow deployment, locking, approval, and release sign with 1-click Passkey."
+                  : "All completed work order payouts settle directly to this Smart Account on Soroban with zero XLM gas fees."}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <code className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 font-mono text-[11px] text-zinc-300 break-all">
+                  {user.smartAccountId}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySmartAccount()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#070a0f] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
+                >
+                  {copiedAddr ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-400" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" /> Copy Address
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 border-t md:border-t-0 md:border-l border-zinc-800 pt-3 md:pt-0 md:pl-5">
+              <div className="grid grid-cols-3 gap-4 text-right font-mono text-xs">
+                <div>
+                  <div className="text-[10px] text-zinc-500">USDC</div>
+                  <div className="font-semibold text-emerald-400">
+                    {balances?.balances.USDC ?? "0.00"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500">EURC</div>
+                  <div className="font-semibold text-zinc-200">
+                    {balances?.balances.EURC ?? "0.00"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-zinc-500">PYUSD</div>
+                  <div className="font-semibold text-zinc-200">
+                    {balances?.balances.PYUSD ?? "0.00"}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleRefreshBalances()}
+                disabled={refreshingBal}
+                className="rounded-lg border border-zinc-800 bg-[#070a0f] p-2 text-zinc-400 hover:text-zinc-100"
+                title="Refresh live Soroban token balances"
+              >
+                <RefreshCw
+                  className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isBusiness ? (
             <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-800 bg-[#0c111b] p-1 text-xs">
               {(
                 [
@@ -670,7 +904,11 @@ const TasksPage = (): React.JSX.Element => {
 
         {isBusiness && (
           <div className="pt-4">
-            <StellarTreasuryPanel userStellarAddress={user.stellarAddress} defaultAmount="100" />
+            <StellarTreasuryPanel
+              userSmartAccountId={user.smartAccountId}
+              userStellarAddress={user.stellarAddress}
+              defaultAmount="100"
+            />
           </div>
         )}
 

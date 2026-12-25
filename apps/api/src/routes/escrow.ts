@@ -1,11 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
+import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { config } from "../config.js";
 import { db } from "../db/index.js";
 import { reconciliationTasks, verifaiUsers } from "../db/schema.js";
 import { requireAuth } from "../lib/auth.js";
-import { SETTLEMENT_ASSETS } from "../lib/assets.js";
+import { getSettlementAsset, SETTLEMENT_ASSETS } from "../lib/assets.js";
 import {
   approveMilestone,
   deploySingleReleaseEscrow,
@@ -14,6 +15,7 @@ import {
   getEscrowByContractId,
   markMilestoneCompleted,
   releaseSingleReleaseFunds,
+  sendSignedEscrowTransaction,
 } from "../lib/trustlessWork.js";
 
 const confirmSchema = z.object({
@@ -41,8 +43,10 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
       network: config.STELLAR_NETWORK,
       platformAddress: config.VERIFAI_PLATFORM_ADDRESS,
       disputeResolverAddress: config.VERIFAI_DISPUTE_RESOLVER_ADDRESS,
+      trustlessWorkFeeAddress: config.VERIFAI_PLATFORM_ADDRESS,
       platformFeePercent: config.VERIFAI_PLATFORM_FEE_PERCENT,
       usdcTrustlineAddress: config.STELLAR_USDC_ISSUER,
+      usdcSacAddress: config.STELLAR_USDC_SAC,
       usdcSymbol: "USDC",
       assets: SETTLEMENT_ASSETS,
     });
@@ -51,8 +55,17 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/tasks/:id/escrow/deploy", async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
-    if (!user.stellarAddress) {
-      return reply.code(400).send({ error: "Connect your Stellar wallet first" });
+
+    const businessAccount = user.smartAccountId || user.stellarAddress;
+    if (!businessAccount) {
+      return reply
+        .code(400)
+        .send({ error: "Create your Passkey Smart Account before deploying an escrow" });
+    }
+    if (!config.RELAYER_SECRET_KEY) {
+      return reply
+        .code(503)
+        .send({ error: "Verifai gasless relayer is not configured on this server" });
     }
 
     const { id } = request.params as { id: string };
@@ -71,36 +84,74 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const [worker] = await db
-      .select({ stellarAddress: verifaiUsers.stellarAddress })
+      .select({
+        stellarAddress: verifaiUsers.stellarAddress,
+        smartAccountId: verifaiUsers.smartAccountId,
+      })
       .from(verifaiUsers)
       .where(eq(verifaiUsers.id, task.workerId))
       .limit(1);
 
-    if (!worker?.stellarAddress) {
-      return reply.code(400).send({ error: "Claimed worker does not have a Stellar address set" });
+    const workerAccount = worker?.smartAccountId || worker?.stellarAddress;
+    if (!workerAccount) {
+      return reply
+        .code(400)
+        .send({ error: "Assigned worker does not have a Passkey Smart Account set" });
     }
 
-    const engagementId = `verifai-${task.id.slice(0, 8)}`;
-    const twRes = await deploySingleReleaseEscrow({
+    const relayerKeypair = Keypair.fromSecret(config.RELAYER_SECRET_KEY);
+    const networkPassphrase =
+      config.STELLAR_NETWORK === "mainnet" ? Networks.PUBLIC : Networks.TESTNET;
+    const assetMeta = getSettlementAsset(task.bountyAsset);
+    const engagementId = `verifai-${task.id.slice(0, 8)}-${Date.now().toString(36)}`;
+
+    const deployRes = await deploySingleReleaseEscrow({
+      signerAddress: relayerKeypair.publicKey(),
       engagementId,
       title: task.title,
       description: task.description,
-      approverAddress: user.stellarAddress,
-      workerAddress: worker.stellarAddress,
+      approverAddress: businessAccount,
+      workerAddress: workerAccount,
       amountUsdc: Number(task.bountyUsdc),
+      assetSymbol: assetMeta.symbol,
+      assetIssuer: assetMeta.issuer,
       milestoneDescription: `Complete reconciliation audit for ${task.invoiceFilename} vs ${task.ledgerFilename}`,
     });
 
-    await db
+    if (!deployRes.unsignedTransaction) {
+      return reply
+        .code(502)
+        .send({ error: "Trustless Work did not return an unsigned deployment transaction" });
+    }
+
+    const tx = TransactionBuilder.fromXDR(deployRes.unsignedTransaction, networkPassphrase);
+    tx.sign(relayerKeypair);
+
+    const submitted = await sendSignedEscrowTransaction(tx.toXDR());
+    if (submitted.status !== "SUCCESS" || !submitted.contractId) {
+      return reply.code(502).send({
+        error: submitted.message || "Failed to deploy Trustless Work escrow on Soroban",
+      });
+    }
+
+    const [updated] = await db
       .update(reconciliationTasks)
       .set({
         escrowEngagementId: engagementId,
-        ...(twRes.contractId ? { escrowContractId: twRes.contractId } : {}),
+        escrowContractId: submitted.contractId,
+        escrowStatus: "deployed",
+        status: "escrow_deployed",
         updatedAt: new Date(),
       })
-      .where(eq(reconciliationTasks.id, id));
+      .where(eq(reconciliationTasks.id, id))
+      .returning();
 
-    return reply.send(twRes);
+    return reply.send({
+      status: "SUCCESS",
+      contractId: submitted.contractId,
+      escrow: submitted.escrow,
+      task: updated,
+    });
   });
 
   app.post("/v1/tasks/:id/escrow/fund", async (request, reply) => {

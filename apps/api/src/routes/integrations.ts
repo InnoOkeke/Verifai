@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   Account,
   Address,
+  Asset,
   Contract,
   Networks,
   TransactionBuilder,
@@ -16,6 +17,7 @@ import { config } from "../config.js";
 import { db } from "../db/index.js";
 import { reconciliationTasks } from "../db/schema.js";
 import { requireAuth } from "../lib/auth.js";
+import { SETTLEMENT_ASSETS, SUPPORTED_SETTLEMENT_ASSETS } from "../lib/assets.js";
 import { getReflectorOracleRates } from "../lib/oracle.js";
 import { generateZkComplianceProof, verifyZkComplianceProof } from "../lib/zkCompliance.js";
 
@@ -83,6 +85,49 @@ function getSorobanRpc(): { server: rpc.Server; networkPassphrase: string } {
 }
 
 export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
+  // === 0. Live On-Chain Smart Account Token Balances (USDC / EURC / PYUSD) ===
+  app.get("/v1/smart-account/balances", async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const accountId = user.smartAccountId || user.stellarAddress;
+    if (!accountId) {
+      return reply.send({ accountId: null, balances: { USDC: "0.00", EURC: "0.00", PYUSD: "0.00" } });
+    }
+
+    const { server, networkPassphrase } = getSorobanRpc();
+    const balances: Record<string, string> = {};
+
+    await Promise.all(
+      SUPPORTED_SETTLEMENT_ASSETS.map(async (symbol) => {
+        const meta = SETTLEMENT_ASSETS[symbol];
+        const sacId =
+          meta.sacAddress || new Asset(meta.symbol, meta.issuer).contractId(networkPassphrase);
+        try {
+          const token = new Contract(sacId);
+          const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+            fee: "100",
+            networkPassphrase,
+          })
+            .addOperation(token.call("balance", new Address(accountId).toScVal()))
+            .setTimeout(30)
+            .build();
+          const sim = await server.simulateTransaction(tx);
+          if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+            const raw = BigInt(scValToNative(sim.result.retval));
+            balances[symbol] = (Number(raw) / 10_000_000).toFixed(2);
+          } else {
+            balances[symbol] = "0.00";
+          }
+        } catch {
+          balances[symbol] = "0.00";
+        }
+      })
+    );
+
+    return reply.send({ accountId, balances });
+  });
+
   // === 1. Reflector SEP-40 Live On-Chain Price Oracle ===
   app.get("/v1/oracle/rates", async (_request, reply) => {
     const snapshot = await getReflectorOracleRates();

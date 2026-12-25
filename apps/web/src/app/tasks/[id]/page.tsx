@@ -54,6 +54,14 @@ import {
   type User,
 } from "@/lib/api";
 import { payX402Usdc, signEscrowTransaction } from "@/lib/stellarWallet";
+import {
+  approveMilestoneWithPasskey,
+  completeMilestoneWithPasskey,
+  disputeEscrowWithPasskey,
+  fundEscrowWithPasskey,
+  payX402WithPasskey,
+  releaseFundsWithPasskey,
+} from "@/lib/smartAccountEscrow";
 import { getVerticalMeta } from "@/lib/verticals";
 
 interface TaskParticipant {
@@ -76,6 +84,7 @@ interface X402ChallengePayload {
     receiver: string;
     amountUsdc: string;
     assetIssuer: string;
+    assetSac?: string;
     memo: string;
   };
 }
@@ -242,8 +251,9 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleVerifyX402 = async (): Promise<void> => {
-    if (!user?.stellarAddress) {
-      setError("Connect your Stellar wallet first to pay the x402 verification fee.");
+    const activeSmartAccount = user?.smartAccountId;
+    if (!activeSmartAccount && !user?.stellarAddress) {
+      setError("Passkey Smart Account is required to pay the x402 verification fee.");
       return;
     }
     setError(null);
@@ -265,16 +275,31 @@ const TaskWorkspacePage = (): React.JSX.Element => {
           throw err;
         }
 
-        setInfo(
-          `x402 Payment Required (${challenge.x402.amountUsdc} USDC). Waiting for wallet signature...`
-        );
-        const txHash = await payX402Usdc({
-          senderAddress: user.stellarAddress,
-          receiver: challenge.x402.receiver,
-          amountUsdc: challenge.x402.amountUsdc,
-          assetIssuer: challenge.x402.assetIssuer,
-          memo: challenge.x402.memo,
-        });
+        let txHash: string;
+        if (activeSmartAccount && (challenge.x402.assetSac || escrowConfig?.usdcSacAddress)) {
+          setInfo(
+            `x402 Payment Required (${challenge.x402.amountUsdc} USDC). Confirm with your Passkey (gasless via Verifai Relayer)...`
+          );
+          txHash = await payX402WithPasskey({
+            usdcSacAddress: challenge.x402.assetSac || escrowConfig?.usdcSacAddress || "",
+            receiver: challenge.x402.receiver,
+            amountUsdc: challenge.x402.amountUsdc,
+            smartAccountId: activeSmartAccount,
+          });
+        } else if (user?.stellarAddress) {
+          setInfo(
+            `x402 Payment Required (${challenge.x402.amountUsdc} USDC). Waiting for wallet signature...`
+          );
+          txHash = await payX402Usdc({
+            senderAddress: user.stellarAddress,
+            receiver: challenge.x402.receiver,
+            amountUsdc: challenge.x402.amountUsdc,
+            assetIssuer: challenge.x402.assetIssuer,
+            memo: challenge.x402.memo,
+          });
+        } else {
+          throw new Error("No Smart Account or Stellar wallet configured for x402 payment.");
+        }
 
         const verifiedRes = await apiFetch<{ task: ReconciliationTask }>(
           `/v1/tasks/${taskId}/verify-x402`,
@@ -316,75 +341,35 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleDeployEscrow = async (): Promise<void> => {
-    if (!detail || !user?.stellarAddress || !escrowConfig) {
-      setError("Connect your Stellar wallet first.");
+    if (!detail || !user) return;
+    if (!user.smartAccountId && !user.stellarAddress) {
+      setError("Create your Passkey Smart Account before deploying an escrow.");
       return;
     }
-    const workerPayoutAddress = detail.worker?.smartAccountId || detail.worker?.stellarAddress;
-    const workerSignerAddress = detail.worker?.stellarAddress || detail.worker?.smartAccountId;
-    if (!workerPayoutAddress || !workerSignerAddress) {
-      setError("Assigned worker must have a Passkey Smart Account or Stellar wallet address before deploying escrow.");
+    const workerAccount = detail.worker?.smartAccountId || detail.worker?.stellarAddress;
+    if (!workerAccount) {
+      setError("Assigned worker must have a Passkey Smart Account before deploying escrow.");
       return;
     }
 
     setError(null);
-    setInfo(null);
+    setInfo("Deploying Trustless Work Soroban escrow gaslessly via Verifai Relayer...");
     setBusyAction("deploy");
     try {
-      const engagementId = `verifai-${detail.task.id.slice(0, 8)}`;
-      const selectedAsset =
-        escrowConfig.assets?.[detail.task.bountyAsset] ?? {
-          symbol: escrowConfig.usdcSymbol,
-          issuer: escrowConfig.usdcTrustlineAddress,
-        };
-      const payload: InitializeSingleReleaseEscrowPayload = {
-        signer: user.stellarAddress,
-        engagementId,
-        title: detail.task.title,
-        description: detail.task.description,
-        roles: {
-          approver: user.stellarAddress,
-          serviceProvider: workerSignerAddress,
-          platformAddress: escrowConfig.platformAddress,
-          releaseSigner: user.stellarAddress,
-          disputeResolver: escrowConfig.disputeResolverAddress,
-          receiver: workerPayoutAddress,
-        },
-        platformFee: escrowConfig.platformFeePercent,
-        amount: Number(detail.task.bountyUsdc),
-        trustline: {
-          symbol: selectedAsset.symbol,
-          address: selectedAsset.issuer,
-        },
-        milestones: [
-          {
-            description: `Complete reconciliation audit for ${detail.task.invoiceFilename} vs ${detail.task.ledgerFilename}`,
-          },
-        ],
-      };
+      const res = await apiFetch<{
+        contractId: string;
+        escrow?: SingleReleaseEscrow;
+        task: ReconciliationTask;
+      }>(`/v1/tasks/${taskId}/escrow/deploy`, { method: "POST" });
 
-      const deployRes = await deployEscrow(payload, "single-release");
-      const sent = await executeSignedEscrowTx(deployRes, user.stellarAddress);
-      let contractId: string | undefined;
-      if (isInitializeEscrowResponse(sent)) {
-        contractId = sent.contractId;
-        setEscrowState(sent.contractId, sent.escrow as SingleReleaseEscrow);
+      if (res.contractId && res.escrow) {
+        setEscrowState(res.contractId, res.escrow);
       }
-
-      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
-        method: "POST",
-        body: JSON.stringify({
-          contractId,
-          engagementId,
-          escrowStatus: "deployed",
-          nextStatus: "escrow_deployed",
-        }),
-      });
       await loadWorkspaceData();
       setInfo(
-        contractId
-          ? `Single-release escrow deployed (${contractId.slice(0, 8)}...).`
-          : "Single-release escrow deployed."
+        res.contractId
+          ? `Trustless Work escrow deployed (${res.contractId.slice(0, 8)}...) with your Smart Account as Approver & Release Signer.`
+          : "Trustless Work escrow deployed."
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to deploy escrow");
@@ -394,8 +379,8 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleFundEscrow = async (): Promise<void> => {
-    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
-      setError("Escrow contract and connected Stellar wallet are required.");
+    if (!detail?.task.escrowContractId || !user) {
+      setError("Deploy the escrow contract first.");
       return;
     }
 
@@ -403,24 +388,42 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     setInfo(null);
     setBusyAction("fund");
     try {
-      const payload: FundEscrowPayload = {
-        contractId: detail.task.escrowContractId,
-        signer: user.stellarAddress,
-        amount: Number(detail.task.bountyUsdc),
-      };
-      const fundRes = await fundEscrow(payload, "single-release");
-      await executeSignedEscrowTx(fundRes, user.stellarAddress);
+      let txHash: string | undefined;
+      if (user.smartAccountId) {
+        setInfo(
+          `Confirm with your Passkey to lock ${detail.task.bountyUsdc} ${detail.task.bountyAsset || "USDC"} from your Smart Account into escrow (gasless via Verifai Relayer)...`
+        );
+        const res = await fundEscrowWithPasskey({
+          contractId: detail.task.escrowContractId,
+          businessSmartAccount: user.smartAccountId,
+          amount: Number(detail.task.bountyUsdc),
+        });
+        txHash = res.hash;
+      } else if (user.stellarAddress) {
+        const payload: FundEscrowPayload = {
+          contractId: detail.task.escrowContractId,
+          signer: user.stellarAddress,
+          amount: Number(detail.task.bountyUsdc),
+        };
+        const fundRes = await fundEscrow(payload, "single-release");
+        await executeSignedEscrowTx(fundRes, user.stellarAddress);
+      } else {
+        throw new Error("Passkey Smart Account is required to fund escrow.");
+      }
 
       await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
         method: "POST",
         body: JSON.stringify({
           contractId: detail.task.escrowContractId,
+          ...(txHash ? { txHash } : {}),
           escrowStatus: "working",
           nextStatus: "escrow_funded",
         }),
       });
       await loadWorkspaceData();
-      setInfo(`Locked ${detail.task.bountyUsdc} USDC into Trustless Work escrow.`);
+      setInfo(
+        `Locked ${detail.task.bountyUsdc} ${detail.task.bountyAsset || "USDC"} into Trustless Work escrow.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fund escrow");
     } finally {
@@ -429,8 +432,8 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleCompleteMilestone = async (): Promise<void> => {
-    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
-      setError("Escrow contract and connected Stellar wallet are required.");
+    if (!detail?.task.escrowContractId || !user) {
+      setError("Escrow contract must be deployed and funded first.");
       return;
     }
     if (!detail.task.reportHash) {
@@ -445,20 +448,35 @@ const TaskWorkspacePage = (): React.JSX.Element => {
       const evidenceRef = detail.task.zkProof
         ? `zk-noir:${detail.task.zkProof.publicInputs.proofCommitment}`
         : `sha256:${detail.task.reportHash}`;
-      const payload: ChangeMilestoneStatusPayload = {
-        contractId: detail.task.escrowContractId,
-        milestoneIndex: "0",
-        newStatus: "completed",
-        newEvidence: evidenceRef,
-        serviceProvider: user.stellarAddress,
-      };
-      const statusRes = await changeMilestoneStatus(payload, "single-release");
-      await executeSignedEscrowTx(statusRes, user.stellarAddress);
+
+      let txHash: string | undefined;
+      if (user.smartAccountId) {
+        setInfo("Confirm with your Passkey to anchor verified proof on-chain (gasless)...");
+        const res = await completeMilestoneWithPasskey({
+          contractId: detail.task.escrowContractId,
+          workerSmartAccount: user.smartAccountId,
+          evidence: evidenceRef,
+        });
+        txHash = res.hash;
+      } else if (user.stellarAddress) {
+        const payload: ChangeMilestoneStatusPayload = {
+          contractId: detail.task.escrowContractId,
+          milestoneIndex: "0",
+          newStatus: "completed",
+          newEvidence: evidenceRef,
+          serviceProvider: user.stellarAddress,
+        };
+        const statusRes = await changeMilestoneStatus(payload, "single-release");
+        await executeSignedEscrowTx(statusRes, user.stellarAddress);
+      } else {
+        throw new Error("Passkey Smart Account is required to submit milestone completion.");
+      }
 
       await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
         method: "POST",
         body: JSON.stringify({
           contractId: detail.task.escrowContractId,
+          ...(txHash ? { txHash } : {}),
           escrowStatus: "pendingApproval",
           nextStatus: "in_review",
         }),
@@ -473,8 +491,8 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleApproveMilestone = async (): Promise<void> => {
-    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
-      setError("Escrow contract and connected Stellar wallet are required.");
+    if (!detail?.task.escrowContractId || !user) {
+      setError("Escrow contract is required.");
       return;
     }
 
@@ -482,24 +500,37 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     setInfo(null);
     setBusyAction("approve");
     try {
-      const payload: ApproveMilestonePayload = {
-        contractId: detail.task.escrowContractId,
-        milestoneIndex: "0",
-        approver: user.stellarAddress,
-      };
-      const approveRes = await approveMilestone(payload, "single-release");
-      await executeSignedEscrowTx(approveRes, user.stellarAddress);
+      let txHash: string | undefined;
+      if (user.smartAccountId) {
+        setInfo("Confirm with your Passkey to approve this deliverable on Soroban...");
+        const res = await approveMilestoneWithPasskey({
+          contractId: detail.task.escrowContractId,
+          businessSmartAccount: user.smartAccountId,
+        });
+        txHash = res.hash;
+      } else if (user.stellarAddress) {
+        const payload: ApproveMilestonePayload = {
+          contractId: detail.task.escrowContractId,
+          milestoneIndex: "0",
+          approver: user.stellarAddress,
+        };
+        const approveRes = await approveMilestone(payload, "single-release");
+        await executeSignedEscrowTx(approveRes, user.stellarAddress);
+      } else {
+        throw new Error("Passkey Smart Account is required to approve milestone.");
+      }
 
       await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
         method: "POST",
         body: JSON.stringify({
           contractId: detail.task.escrowContractId,
+          ...(txHash ? { txHash } : {}),
           escrowStatus: "pendingRelease",
           nextStatus: "approved",
         }),
       });
       await loadWorkspaceData();
-      setInfo("Milestone approved on-chain. Ready to release USDC.");
+      setInfo("Milestone approved on-chain. Ready to release funds.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to approve milestone");
     } finally {
@@ -508,8 +539,8 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleReleaseFunds = async (): Promise<void> => {
-    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
-      setError("Escrow contract and connected Stellar wallet are required.");
+    if (!detail?.task.escrowContractId || !user || !escrowConfig) {
+      setError("Escrow contract is required.");
       return;
     }
 
@@ -517,23 +548,40 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     setInfo(null);
     setBusyAction("release");
     try {
-      const payload: SingleReleaseReleaseFundsPayload = {
-        contractId: detail.task.escrowContractId,
-        releaseSigner: user.stellarAddress,
-      };
-      const releaseRes = await releaseFunds(payload, "single-release");
-      await executeSignedEscrowTx(releaseRes, user.stellarAddress);
+      let txHash: string | undefined;
+      if (user.smartAccountId) {
+        setInfo("Confirm with your Passkey to release escrowed funds to the Worker...");
+        const res = await releaseFundsWithPasskey({
+          contractId: detail.task.escrowContractId,
+          businessSmartAccount: user.smartAccountId,
+          trustlessWorkAddress:
+            escrowConfig.trustlessWorkFeeAddress || escrowConfig.platformAddress,
+        });
+        txHash = res.hash;
+      } else if (user.stellarAddress) {
+        const payload: SingleReleaseReleaseFundsPayload = {
+          contractId: detail.task.escrowContractId,
+          releaseSigner: user.stellarAddress,
+        };
+        const releaseRes = await releaseFunds(payload, "single-release");
+        await executeSignedEscrowTx(releaseRes, user.stellarAddress);
+      } else {
+        throw new Error("Passkey Smart Account is required to release funds.");
+      }
 
       await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
         method: "POST",
         body: JSON.stringify({
           contractId: detail.task.escrowContractId,
+          ...(txHash ? { txHash } : {}),
           escrowStatus: "released",
           nextStatus: "completed",
         }),
       });
       await loadWorkspaceData();
-      setInfo(`Released ${detail.task.bountyUsdc} USDC to worker via Soroban escrow.`);
+      setInfo(
+        `Released ${detail.task.bountyUsdc} ${detail.task.bountyAsset || "USDC"} directly to Worker's Smart Account.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to release funds");
     } finally {
@@ -542,8 +590,8 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   };
 
   const handleStartDispute = async (): Promise<void> => {
-    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
-      setError("Escrow contract and connected Stellar wallet are required.");
+    if (!detail?.task.escrowContractId || !user) {
+      setError("Escrow contract is required.");
       return;
     }
 
@@ -551,17 +599,30 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     setInfo(null);
     setBusyAction("dispute");
     try {
-      const payload: SingleReleaseStartDisputePayload = {
-        contractId: detail.task.escrowContractId,
-        signer: user.stellarAddress,
-      };
-      const disputeRes = await startDispute(payload, "single-release");
-      await executeSignedEscrowTx(disputeRes, user.stellarAddress);
+      let txHash: string | undefined;
+      if (user.smartAccountId) {
+        setInfo("Confirm with your Passkey to flag a dispute on Soroban...");
+        const res = await disputeEscrowWithPasskey({
+          contractId: detail.task.escrowContractId,
+          signerSmartAccount: user.smartAccountId,
+        });
+        txHash = res.hash;
+      } else if (user.stellarAddress) {
+        const payload: SingleReleaseStartDisputePayload = {
+          contractId: detail.task.escrowContractId,
+          signer: user.stellarAddress,
+        };
+        const disputeRes = await startDispute(payload, "single-release");
+        await executeSignedEscrowTx(disputeRes, user.stellarAddress);
+      } else {
+        throw new Error("Passkey Smart Account is required to raise a dispute.");
+      }
 
       await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
         method: "POST",
         body: JSON.stringify({
           contractId: detail.task.escrowContractId,
+          ...(txHash ? { txHash } : {}),
           escrowStatus: "inDispute",
           nextStatus: "disputed",
         }),
@@ -1158,6 +1219,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
         </div>
 
         <StellarTreasuryPanel
+          userSmartAccountId={user.smartAccountId}
           userStellarAddress={user.stellarAddress}
           defaultAmount={task.bountyUsdc}
         />

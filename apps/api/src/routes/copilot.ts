@@ -106,6 +106,7 @@ export async function copilotRoutes(app: FastifyInstance): Promise<void> {
           amountUsdc: config.X402_PRICE_USDC.toFixed(2),
           assetCode: "USDC",
           assetIssuer: config.STELLAR_USDC_ISSUER,
+          assetSac: config.STELLAR_USDC_SAC,
           memo: expectedMemo,
         },
       });

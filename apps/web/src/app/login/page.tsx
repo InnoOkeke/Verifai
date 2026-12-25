@@ -4,10 +4,9 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
-import { Fingerprint, Mail, Wallet } from "lucide-react";
+import { Fingerprint, Mail } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { apiFetch, type User } from "@/lib/api";
-import { connectStellarWallet } from "@/lib/stellarWallet";
 import {
   connectPasskeySmartAccount,
   createPasskeySmartAccount,
@@ -22,20 +21,9 @@ const LoginPage = (): React.JSX.Element => {
   const [name, setName] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [defaultRole, setDefaultRole] = useState<DefaultRole>("worker");
-  const [stellarAddress, setStellarAddress] = useState<string>("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
-
-  const handleConnectWallet = async (): Promise<void> => {
-    setError(null);
-    try {
-      const address = await connectStellarWallet();
-      setStellarAddress(address);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not connect Stellar wallet");
-    }
-  };
 
   const handleOneClickPasskeySignIn = async (): Promise<void> => {
     setError(null);
@@ -84,7 +72,6 @@ const LoginPage = (): React.JSX.Element => {
           defaultRole,
           smartAccountId: passkey.contractId,
           credentialId: passkey.credentialId,
-          ...(stellarAddress.trim() ? { stellarAddress: stellarAddress.trim() } : {}),
         }),
       });
       router.push("/tasks");
@@ -235,30 +222,8 @@ const LoginPage = (): React.JSX.Element => {
                 className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
               >
                 <option value="worker">Worker (Audit with AI Copilot &amp; Earn USDC)</option>
-                <option value="business">Business (Post Tasks &amp; Lock Escrow)</option>
+                <option value="business">Business (Post Work Orders &amp; Fund Escrow)</option>
               </select>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-medium text-zinc-300">
-                  External Stellar Wallet (optional for Businesses)
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void handleConnectWallet()}
-                  className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
-                >
-                  <Wallet className="h-3 w-3" /> Varial / MetaMask
-                </button>
-              </div>
-              <input
-                type="text"
-                value={stellarAddress}
-                onChange={(e) => setStellarAddress(e.target.value)}
-                placeholder="G... (optional)"
-                className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 py-2 text-xs font-mono text-zinc-100 focus:border-emerald-500 focus:outline-none"
-              />
             </div>
 
             {statusMessage && (

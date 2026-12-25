@@ -35,16 +35,19 @@ export interface TwUnsignedTxResponse {
 }
 
 export async function deploySingleReleaseEscrow(params: {
+  signerAddress: string;
   engagementId: string;
   title: string;
   description: string;
   approverAddress: string;
   workerAddress: string;
   amountUsdc: number;
+  assetSymbol?: string;
+  assetIssuer?: string;
   milestoneDescription: string;
 }): Promise<TwUnsignedTxResponse> {
   return twRequest<TwUnsignedTxResponse>("POST", "/deployer/single-release", {
-    signer: params.approverAddress,
+    signer: params.signerAddress,
     engagementId: params.engagementId,
     title: params.title,
     description: params.description,
@@ -59,8 +62,8 @@ export async function deploySingleReleaseEscrow(params: {
     platformFee: config.VERIFAI_PLATFORM_FEE_PERCENT,
     amount: params.amountUsdc,
     trustline: {
-      symbol: "USDC",
-      address: config.STELLAR_USDC_ISSUER,
+      symbol: params.assetSymbol || "USDC",
+      address: params.assetIssuer || config.STELLAR_USDC_ISSUER,
     },
     milestones: [
       {
@@ -68,6 +71,16 @@ export async function deploySingleReleaseEscrow(params: {
       },
     ],
   });
+}
+
+export async function sendSignedEscrowTransaction(
+  signedXdr: string
+): Promise<TwUnsignedTxResponse & { message?: string }> {
+  return twRequest<TwUnsignedTxResponse & { message?: string }>(
+    "POST",
+    "/helper/send-transaction",
+    { signedXdr }
+  );
 }
 
 export async function fundSingleReleaseEscrow(params: {

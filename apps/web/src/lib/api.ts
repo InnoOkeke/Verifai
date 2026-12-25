@@ -114,10 +114,17 @@ export interface EscrowPlatformConfig {
   network: "testnet" | "mainnet";
   platformAddress: string;
   disputeResolverAddress: string;
+  trustlessWorkFeeAddress?: string;
   platformFeePercent: number;
   usdcTrustlineAddress: string;
+  usdcSacAddress?: string;
   usdcSymbol: string;
   assets: Record<SupportedSettlementAsset, SettlementAssetMeta>;
+}
+
+export interface SmartAccountBalancesResponse {
+  accountId: string | null;
+  balances: Record<SupportedSettlementAsset, string>;
 }
 
 export interface OraclePricePoint {

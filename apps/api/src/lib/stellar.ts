@@ -1,3 +1,11 @@
+import {
+  Address,
+  FeeBumpTransaction,
+  Networks,
+  TransactionBuilder,
+  rpc as StellarRpc,
+  scValToNative,
+} from "@stellar/stellar-sdk";
 import { config } from "../config.js";
 
 interface HorizonTx {
@@ -16,10 +24,67 @@ interface HorizonOperation {
   asset_issuer?: string;
 }
 
+const getSorobanRpcUrl = (): string => {
+  return config.STELLAR_NETWORK === "mainnet"
+    ? "https://mainnet.sorobanrpc.com"
+    : "https://soroban-testnet.stellar.org";
+};
+
+const getNetworkPassphrase = (): string => {
+  return config.STELLAR_NETWORK === "mainnet" ? Networks.PUBLIC : Networks.TESTNET;
+};
+
+async function verifySorobanUsdcTransfer(
+  txHash: string
+): Promise<{ verified: boolean; paidAmount: string; asset: string } | null> {
+  const rpcServer = new StellarRpc.Server(getSorobanRpcUrl());
+  const txRes = await rpcServer.getTransaction(txHash);
+  if (txRes.status !== StellarRpc.Api.GetTransactionStatus.SUCCESS) {
+    return null;
+  }
+
+  const parsed = TransactionBuilder.fromXDR(txRes.envelopeXdr, getNetworkPassphrase());
+  const inner = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
+  const minStroops = BigInt(Math.round(config.X402_PRICE_USDC * 10_000_000));
+
+  for (const op of inner.operations) {
+    if (op.type !== "invokeHostFunction") continue;
+    if (op.func.switch().name !== "hostFunctionTypeInvokeContract") continue;
+    const invoke = op.func.invokeContract();
+    const contractId = Address.fromScAddress(invoke.contractAddress()).toString();
+    const fnName = invoke.functionName().toString();
+    if (contractId !== config.STELLAR_USDC_SAC || fnName !== "transfer") continue;
+
+    const args = invoke.args();
+    if (args.length < 3) continue;
+    const toAddr = String(scValToNative(args[1]));
+    const amountRaw = BigInt(scValToNative(args[2]));
+    if (toAddr === config.X402_RECEIVER_ADDRESS && amountRaw >= minStroops) {
+      return {
+        verified: true,
+        paidAmount: (Number(amountRaw) / 10_000_000).toFixed(2),
+        asset: "USDC",
+      };
+    }
+  }
+  return null;
+}
+
 export async function verifyX402Payment(params: {
   txHash: string;
   expectedMemo?: string;
 }): Promise<{ verified: boolean; paidAmount: string; asset: string }> {
+  // 1. Check Soroban Smart Account SAC USDC transfer first
+  try {
+    const sorobanMatch = await verifySorobanUsdcTransfer(params.txHash);
+    if (sorobanMatch) {
+      return sorobanMatch;
+    }
+  } catch {
+    // Fall through to classic Horizon check
+  }
+
+  // 2. Classic Horizon payment verification
   const horizon = config.STELLAR_HORIZON_URL.replace(/\/+$/, "");
 
   const txRes = await fetch(`${horizon}/transactions/${encodeURIComponent(params.txHash)}`);
@@ -46,7 +111,11 @@ export async function verifyX402Payment(params: {
   const records = opsJson._embedded?.records ?? [];
 
   const matchingOp = records.find((op) => {
-    if (op.type !== "payment" && op.type !== "path_payment_strict_receive" && op.type !== "path_payment_strict_send") {
+    if (
+      op.type !== "payment" &&
+      op.type !== "path_payment_strict_receive" &&
+      op.type !== "path_payment_strict_send"
+    ) {
       return false;
     }
     if (op.to !== config.X402_RECEIVER_ADDRESS) return false;
