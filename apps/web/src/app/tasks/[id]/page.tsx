@@ -17,6 +17,8 @@ import {
   ExternalLink,
   RefreshCw,
   ShieldCheck,
+  Download,
+  FileText,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
@@ -47,10 +49,12 @@ import type {
 import { useEscrowStore } from "@/components/TrustlessWorkProvider";
 import {
   apiFetch,
+  downloadEncryptedDocument,
   type ApiError,
   type CopilotMessage,
   type EscrowPlatformConfig,
   type ReconciliationTask,
+  type TaskDocumentMeta,
   type User,
 } from "@/lib/api";
 import { payX402Usdc, signEscrowTransaction } from "@/lib/stellarWallet";
@@ -76,6 +80,7 @@ interface TaskDetailResponse {
   creator: TaskParticipant | null;
   worker: TaskParticipant | null;
   messages: CopilotMessage[];
+  documents?: TaskDocumentMeta[];
   redacted?: boolean;
 }
 
@@ -724,7 +729,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     );
   }
 
-  const { task, creator, worker, messages, redacted } = detail;
+  const { task, creator, worker, messages, documents = [], redacted } = detail;
   const isBusinessUser = user.defaultRole === "business";
   const isWorkerUser = user.defaultRole === "worker";
   const isCreator = isBusinessUser && user.id === task.creatorId;
@@ -830,6 +835,90 @@ const TaskWorkspacePage = (): React.JSX.Element => {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="space-y-6">
+            <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                  <Lock className="h-4 w-4 text-emerald-400" />
+                  <span>Encrypted Source Vault</span>
+                </div>
+                {task.documentsPurgedAt ? (
+                  <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-300">
+                    Auto-Purged
+                  </span>
+                ) : (
+                  <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                    AES-256-GCM
+                  </span>
+                )}
+              </div>
+
+              {task.documentsPurgedAt && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-300">
+                  Raw source files were permanently purged after escrow settlement. SHA-256 file
+                  fingerprints and the Noir ZK compliance proof remain verifiable.
+                </div>
+              )}
+
+              {documents.length === 0 ? (
+                <p className="text-xs text-zinc-500">
+                  No vaulted attachments on this legacy task.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {documents.map((doc) => {
+                    const isPurged = Boolean(doc.purgedAt || task.documentsPurgedAt);
+                    return (
+                      <div
+                        key={doc.id}
+                        className="rounded-lg border border-zinc-800 bg-[#070a0f] p-3 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-zinc-100 font-medium truncate">
+                            <FileText className="h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                            <span className="truncate">{doc.filename}</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-zinc-500">
+                            <span className="uppercase">{doc.role}</span>
+                            <span>{Math.max(1, Math.round(doc.sizeBytes / 1024))} KB</span>
+                            <span>SHA256 {doc.sha256Hash.slice(0, 10)}...</span>
+                          </div>
+                        </div>
+
+                        {isPurged ? (
+                          <span className="shrink-0 text-[10px] font-medium text-emerald-400">
+                            Purged
+                          </span>
+                        ) : isPreviewingOpenTask ? (
+                          <span className="shrink-0 text-[10px] font-medium text-zinc-500">
+                            Locked
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError(null);
+                              void downloadEncryptedDocument(task.id, doc.id, doc.filename).catch(
+                                (err: unknown) => {
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "Failed to decrypt document"
+                                  );
+                                }
+                              );
+                            }}
+                            className="shrink-0 inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-[#0c111b] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-zinc-600"
+                          >
+                            <Download className="h-3 w-3" /> Decrypt
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
               <h2 className="text-sm font-semibold text-zinc-100">Detected Discrepancies</h2>
               {task.reconciliationSummary.discrepancies.length === 0 ? (

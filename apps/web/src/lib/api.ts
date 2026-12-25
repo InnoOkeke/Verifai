@@ -91,6 +91,37 @@ export const apiFetch = async <T>(
   return data as T;
 };
 
+export const downloadEncryptedDocument = async (
+  taskId: string,
+  docId: string,
+  filename: string
+): Promise<void> => {
+  const baseUrl = getApiUrl();
+  const token = getStoredAuthToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${baseUrl}/v1/tasks/${taskId}/documents/${docId}`, {
+    method: "GET",
+    credentials: "include",
+    headers,
+  });
+  if (!res.ok) {
+    const errData = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errData.error || `Document download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+};
+
 export interface User {
   id: string;
   email: string;
@@ -215,6 +246,17 @@ export interface ChecklistItem {
   note?: string;
 }
 
+export interface TaskDocumentMeta {
+  id: string;
+  role: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256Hash: string;
+  purgedAt: string | null;
+  createdAt: string;
+}
+
 export interface ReconciliationTask {
   id: string;
   creatorId: string;
@@ -241,6 +283,7 @@ export interface ReconciliationTask {
   escrowEngagementId: string | null;
   escrowStatus: string | null;
   lastTxHash: string | null;
+  documentsPurgedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

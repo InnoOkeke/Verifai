@@ -17,7 +17,7 @@ const app = Fastify({
     level: config.NODE_ENV === "production" ? "info" : "debug",
   },
   trustProxy: config.TRUST_PROXY,
-  bodyLimit: 5 * 1024 * 1024,
+  bodyLimit: 15 * 1024 * 1024,
 });
 
 await app.register(cookie);

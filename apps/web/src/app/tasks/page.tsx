@@ -19,6 +19,8 @@ import {
   RefreshCw,
   ArrowDownLeft,
   ExternalLink,
+  Lock,
+  FileText,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
@@ -96,6 +98,18 @@ const TasksPage = (): React.JSX.Element => {
   const [ledgerFilename, setLedgerFilename] = useState<string>("reference_ledger.csv");
   const [invoiceRaw, setInvoiceRaw] = useState<string>("");
   const [ledgerRaw, setLedgerRaw] = useState<string>("");
+  const [invoiceFile, setInvoiceFile] = useState<{
+    filename: string;
+    mimeType: string;
+    sizeBytes: number;
+    base64: string;
+  } | null>(null);
+  const [ledgerFile, setLedgerFile] = useState<{
+    filename: string;
+    mimeType: string;
+    sizeBytes: number;
+    base64: string;
+  } | null>(null);
   const [checklistText, setChecklistText] = useState<string>(
     YC_VERTICALS[0].defaultChecklist.join("\n")
   );
@@ -172,20 +186,52 @@ const TasksPage = (): React.JSX.Element => {
     }
   };
 
+  const readFileAsBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : "";
+        const commaIdx = result.indexOf(",");
+        resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+      };
+      reader.onerror = () => reject(new Error("Failed to read file"));
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     target: "invoice" | "ledger"
   ): Promise<void> => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
+    if (file.size > 10 * 1024 * 1024) {
+      setError("File exceeds the 10 MB per-document limit.");
+      return;
+    }
+
+    const base64 = await readFileAsBase64(file);
+    const lower = file.name.toLowerCase();
+    const isPlainText =
+      lower.endsWith(".csv") || lower.endsWith(".json") || lower.endsWith(".txt");
+    const previewText = isPlainText ? await file.text() : "";
+
+    const uploaded = {
+      filename: file.name,
+      mimeType: file.type || "application/octet-stream",
+      sizeBytes: file.size,
+      base64,
+    };
+
     if (target === "invoice") {
       setInvoiceFilename(file.name);
-      setInvoiceRaw(text);
+      setInvoiceFile(uploaded);
+      if (isPlainText) setInvoiceRaw(previewText);
       return;
     }
     setLedgerFilename(file.name);
-    setLedgerRaw(text);
+    setLedgerFile(uploaded);
+    if (isPlainText) setLedgerRaw(previewText);
   };
 
   const handleVerticalChange = (nextVertical: TaskVerticalId): void => {
@@ -213,8 +259,24 @@ const TasksPage = (): React.JSX.Element => {
           bountyAsset,
           invoiceFilename,
           ledgerFilename,
-          invoiceRaw,
-          ledgerRaw,
+          ...(invoiceFile
+            ? {
+                invoiceFile: {
+                  filename: invoiceFile.filename,
+                  mimeType: invoiceFile.mimeType,
+                  base64: invoiceFile.base64,
+                },
+              }
+            : { invoiceRaw }),
+          ...(ledgerFile
+            ? {
+                ledgerFile: {
+                  filename: ledgerFile.filename,
+                  mimeType: ledgerFile.mimeType,
+                  base64: ledgerFile.base64,
+                },
+              }
+            : { ledgerRaw }),
           checklistLabels,
         }),
       });
@@ -937,16 +999,38 @@ const TasksPage = (): React.JSX.Element => {
                   </label>
                   <input
                     type="file"
-                    accept=".csv,.json,.txt"
+                    accept=".pdf,.xlsx,.xls,.csv,.json,.txt,.png,.jpg,.jpeg,.webp"
                     onChange={(e) => void handleFileUpload(e, "invoice")}
                     className="block w-full text-xs text-zinc-400 file:mr-3 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-xs file:text-zinc-200"
                   />
+                  {invoiceFile && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{invoiceFile.filename}</span>
+                        <span className="text-emerald-400/80 font-mono">
+                          ({Math.max(1, Math.round(invoiceFile.sizeBytes / 1024))} KB)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setInvoiceFile(null)}
+                        className="text-emerald-300 hover:text-white"
+                        aria-label="Remove primary file"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <textarea
-                    required
-                    rows={4}
+                    required={!invoiceFile}
+                    rows={3}
                     value={invoiceRaw}
-                    onChange={(e) => setInvoiceRaw(e.target.value)}
-                    placeholder="CSV, JSON, or clause-per-line text..."
+                    onChange={(e) => {
+                      setInvoiceRaw(e.target.value);
+                      if (invoiceFile) setInvoiceFile(null);
+                    }}
+                    placeholder="Upload PDF, Excel (.xlsx), CSV, JSON, scan, or paste text..."
                     className="mt-2 w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-200"
                   />
                 </div>
@@ -957,19 +1041,49 @@ const TasksPage = (): React.JSX.Element => {
                   </label>
                   <input
                     type="file"
-                    accept=".csv,.json,.txt"
+                    accept=".pdf,.xlsx,.xls,.csv,.json,.txt,.png,.jpg,.jpeg,.webp"
                     onChange={(e) => void handleFileUpload(e, "ledger")}
                     className="block w-full text-xs text-zinc-400 file:mr-3 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-1.5 file:text-xs file:text-zinc-200"
                   />
+                  {ledgerFile && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{ledgerFile.filename}</span>
+                        <span className="text-emerald-400/80 font-mono">
+                          ({Math.max(1, Math.round(ledgerFile.sizeBytes / 1024))} KB)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLedgerFile(null)}
+                        className="text-emerald-300 hover:text-white"
+                        aria-label="Remove reference file"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <textarea
-                    required
-                    rows={4}
+                    required={!ledgerFile}
+                    rows={3}
                     value={ledgerRaw}
-                    onChange={(e) => setLedgerRaw(e.target.value)}
-                    placeholder="CSV, JSON, or reference checklist text..."
+                    onChange={(e) => {
+                      setLedgerRaw(e.target.value);
+                      if (ledgerFile) setLedgerFile(null);
+                    }}
+                    placeholder="Upload PDF, Excel (.xlsx), CSV, JSON, scan, or paste text..."
                     className="mt-2 w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-200"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 flex items-center gap-2 text-[11px] text-zinc-400">
+                <Lock className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                <span>
+                  Files are encrypted with AES-256-GCM in private object storage and automatically
+                  purged on escrow settlement.
+                </span>
               </div>
 
               <div>

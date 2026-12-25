@@ -38,6 +38,16 @@ const envSchema = z.object({
       "RELAYER_SECRET_KEY must be a valid Stellar secret key (S...)"
     ),
 
+  BLOB_READ_WRITE_TOKEN: z.string().optional().default(""),
+  VAULT_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .default("")
+    .refine(
+      (v) => v === "" || /^[0-9a-fA-F]{64}$/.test(v),
+      "VAULT_ENCRYPTION_KEY must be a 64-char hex string (256-bit key)"
+    ),
+
   LLM_BASE_URL: z.string().url(),
   LLM_API_KEY: z.string().min(1),
   LLM_MODEL: z.string().min(1),

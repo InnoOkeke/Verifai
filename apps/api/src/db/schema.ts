@@ -7,6 +7,7 @@ import {
   char,
   numeric,
   jsonb,
+  integer,
   index,
 } from "drizzle-orm/pg-core";
 
@@ -110,6 +111,7 @@ export const reconciliationTasks = pgTable(
     escrowEngagementId: varchar("escrow_engagement_id", { length: 128 }),
     escrowStatus: varchar("escrow_status", { length: 64 }),
     lastTxHash: varchar("last_tx_hash", { length: 128 }),
+    documentsPurgedAt: timestamp("documents_purged_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -117,6 +119,27 @@ export const reconciliationTasks = pgTable(
     index("reconciliation_tasks_status_idx").on(table.status),
     index("reconciliation_tasks_creator_idx").on(table.creatorId),
   ]
+);
+
+export const taskDocuments = pgTable(
+  "task_documents",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => reconciliationTasks.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 24 }).notNull(),
+    filename: varchar("filename", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 128 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256Hash: char("sha256_hash", { length: 64 }).notNull(),
+    blobPathname: text("blob_pathname"),
+    encryptionIv: varchar("encryption_iv", { length: 32 }),
+    encryptionTag: varchar("encryption_tag", { length: 32 }),
+    purgedAt: timestamp("purged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("task_documents_task_idx").on(table.taskId)]
 );
 
 export const copilotMessages = pgTable(

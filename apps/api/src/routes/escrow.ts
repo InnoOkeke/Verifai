@@ -17,6 +17,7 @@ import {
   releaseSingleReleaseFunds,
   sendSignedEscrowTransaction,
 } from "../lib/trustlessWork.js";
+import { purgeTaskDocuments } from "../lib/vault.js";
 
 const confirmSchema = z.object({
   contractId: z.string().min(10).max(128).optional(),
@@ -380,6 +381,23 @@ export async function escrowRoutes(app: FastifyInstance): Promise<void> {
       .where(eq(reconciliationTasks.id, id))
       .returning();
 
-    return reply.send({ task: updated });
+    let purgeResult: { purgedCount: number; purgedAt: string } | null = null;
+    if (parsed.data.nextStatus === "completed" || parsed.data.nextStatus === "resolved") {
+      try {
+        purgeResult = await purgeTaskDocuments(id);
+      } catch (err) {
+        app.log.error({ err, taskId: id }, "Failed to auto-purge vault documents after settlement");
+      }
+    }
+
+    const [finalTask] = purgeResult
+      ? await db
+          .select()
+          .from(reconciliationTasks)
+          .where(eq(reconciliationTasks.id, id))
+          .limit(1)
+      : [updated];
+
+    return reply.send({ task: finalTask ?? updated, purged: purgeResult });
   });
 }

@@ -65,6 +65,10 @@ const proxyToUpstream = async (
   if (contentType) {
     responseHeaders.set("content-type", contentType);
   }
+  const contentDisposition = upstreamRes.headers.get("content-disposition");
+  if (contentDisposition) {
+    responseHeaders.set("content-disposition", contentDisposition);
+  }
 
   const cacheControl = upstreamRes.headers.get("cache-control");
   responseHeaders.set("cache-control", cacheControl ?? "no-store");
