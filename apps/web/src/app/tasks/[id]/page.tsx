@@ -1,0 +1,1240 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import clsx from "clsx";
+import {
+  ArrowLeft,
+  Bot,
+  Send,
+  CheckCircle2,
+  Circle,
+  Lock,
+  Coins,
+  FileCheck,
+  AlertTriangle,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { VerifaiLogo } from "@/components/VerifaiLogo";
+import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
+import {
+  useApproveMilestone,
+  useChangeMilestoneStatus,
+  useFundEscrow,
+  useGetEscrowFromIndexerByContractIds,
+  useInitializeEscrow,
+  useReleaseFunds,
+  useResolveDispute,
+  useSendTransaction,
+  useStartDispute,
+} from "@trustless-work/escrow/hooks";
+import type {
+  ApproveMilestonePayload,
+  ChangeMilestoneStatusPayload,
+  EscrowRequestResponse,
+  FundEscrowPayload,
+  GetEscrowsFromIndexerResponse,
+  InitializeSingleReleaseEscrowPayload,
+  InitializeSingleReleaseEscrowResponse,
+  SingleReleaseEscrow,
+  SingleReleaseReleaseFundsPayload,
+  SingleReleaseResolveDisputePayload,
+  SingleReleaseStartDisputePayload,
+} from "@trustless-work/escrow/types";
+import { useEscrowStore } from "@/components/TrustlessWorkProvider";
+import {
+  apiFetch,
+  type ApiError,
+  type CopilotMessage,
+  type EscrowPlatformConfig,
+  type ReconciliationTask,
+  type User,
+} from "@/lib/api";
+import { payX402Usdc, signEscrowTransaction } from "@/lib/stellarWallet";
+import { getVerticalMeta } from "@/lib/verticals";
+
+interface TaskParticipant {
+  id: string;
+  name: string;
+  stellarAddress: string | null;
+  smartAccountId: string | null;
+}
+
+interface TaskDetailResponse {
+  task: ReconciliationTask;
+  creator: TaskParticipant | null;
+  worker: TaskParticipant | null;
+  messages: CopilotMessage[];
+}
+
+interface X402ChallengePayload {
+  x402?: {
+    receiver: string;
+    amountUsdc: string;
+    assetIssuer: string;
+    memo: string;
+  };
+}
+
+type EscrowActionName =
+  | "claim"
+  | "x402"
+  | "zk"
+  | "deploy"
+  | "fund"
+  | "complete"
+  | "approve"
+  | "release"
+  | "dispute"
+  | "resolve"
+  | "sync";
+
+const isInitializeEscrowResponse = (
+  value: unknown
+): value is InitializeSingleReleaseEscrowResponse => {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "contractId" in value &&
+    typeof (value as { contractId?: unknown }).contractId === "string" &&
+    "escrow" in value
+  );
+};
+
+const TaskWorkspacePage = (): React.JSX.Element => {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const taskId = params.id;
+
+  const { deployEscrow } = useInitializeEscrow();
+  const { fundEscrow } = useFundEscrow();
+  const { changeMilestoneStatus } = useChangeMilestoneStatus();
+  const { approveMilestone } = useApproveMilestone();
+  const { releaseFunds } = useReleaseFunds();
+  const { startDispute } = useStartDispute();
+  const { resolveDispute } = useResolveDispute();
+  const { sendTransaction } = useSendTransaction();
+  const { getEscrowByContractIds } = useGetEscrowFromIndexerByContractIds();
+  const { escrow: contextEscrow, setEscrowState } = useEscrowStore();
+
+  const [user, setUser] = useState<User | null>(null);
+  const [escrowConfig, setEscrowConfig] = useState<EscrowPlatformConfig | null>(null);
+  const [detail, setDetail] = useState<TaskDetailResponse | null>(null);
+  const [indexedEscrow, setIndexedEscrow] = useState<GetEscrowsFromIndexerResponse | null>(null);
+  const [question, setQuestion] = useState<string>("");
+  const [asking, setAsking] = useState<boolean>(false);
+  const [busyAction, setBusyAction] = useState<EscrowActionName | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const loadWorkspaceData = useCallback(async (): Promise<void> => {
+    try {
+      const [me, cfg, data] = await Promise.all([
+        apiFetch<{ user: User }>("/v1/auth/me"),
+        apiFetch<EscrowPlatformConfig>("/v1/config/escrow"),
+        apiFetch<TaskDetailResponse>(`/v1/tasks/${taskId}`),
+      ]);
+      setUser(me.user);
+      setEscrowConfig(cfg);
+      setDetail(data);
+    } catch (err) {
+      const apiErr = err as ApiError;
+      if (apiErr.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Failed to load task");
+    }
+  }, [taskId, router]);
+
+  useEffect(() => {
+    void loadWorkspaceData();
+  }, [loadWorkspaceData]);
+
+  const handleSyncIndexedEscrow = async (): Promise<void> => {
+    if (!detail?.task.escrowContractId) return;
+    setError(null);
+    setBusyAction("sync");
+    try {
+      const escrows = await getEscrowByContractIds({
+        contractIds: [detail.task.escrowContractId],
+        validateOnChain: true,
+      });
+      if (escrows.length > 0) {
+        setIndexedEscrow(escrows[0]);
+        setInfo("Synced live Soroban escrow state from Trustless Work indexer.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sync escrow from indexer");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleClaimTask = async (): Promise<void> => {
+    setError(null);
+    setBusyAction("claim");
+    try {
+      await apiFetch(`/v1/tasks/${taskId}/claim`, { method: "POST" });
+      await loadWorkspaceData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to claim task");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleToggleChecklist = async (itemId: string): Promise<void> => {
+    if (!detail) return;
+    const next = detail.task.checklist.map((item) =>
+      item.id === itemId ? { ...item, completed: !item.completed } : item
+    );
+    try {
+      const res = await apiFetch<{ task: ReconciliationTask }>(`/v1/tasks/${taskId}/checklist`, {
+        method: "PATCH",
+        body: JSON.stringify({ checklist: next }),
+      });
+      setDetail({ ...detail, task: res.task });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update checklist");
+    }
+  };
+
+  const handleResolveDiscrepancy = async (
+    discrepancyId: string,
+    resolved: boolean
+  ): Promise<void> => {
+    if (!detail) return;
+    try {
+      const res = await apiFetch<{ task: ReconciliationTask }>(`/v1/tasks/${taskId}/checklist`, {
+        method: "PATCH",
+        body: JSON.stringify({ discrepancyId, resolved }),
+      });
+      setDetail({ ...detail, task: res.task });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update discrepancy");
+    }
+  };
+
+  const handleAskCopilot = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    e.preventDefault();
+    if (!question.trim() || !detail) return;
+    setError(null);
+    setAsking(true);
+    const trimmedQuestion = question.trim();
+    setQuestion("");
+
+    try {
+      await apiFetch<{ message: CopilotMessage }>(`/v1/tasks/${taskId}/copilot`, {
+        method: "POST",
+        body: JSON.stringify({ question: trimmedQuestion }),
+      });
+      await loadWorkspaceData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Copilot request failed");
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const handleVerifyX402 = async (): Promise<void> => {
+    if (!user?.stellarAddress) {
+      setError("Connect your Stellar wallet first to pay the x402 verification fee.");
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    setBusyAction("x402");
+
+    try {
+      try {
+        const res = await apiFetch<{ task: ReconciliationTask }>(`/v1/tasks/${taskId}/verify-x402`, {
+          method: "POST",
+        });
+        if (detail) setDetail({ ...detail, task: res.task });
+        setInfo("Audit report verified and hashed.");
+        return;
+      } catch (err) {
+        const apiErr = err as ApiError;
+        const challenge = apiErr.payload as X402ChallengePayload | undefined;
+        if (apiErr.status !== 402 || !challenge?.x402) {
+          throw err;
+        }
+
+        setInfo(
+          `x402 Payment Required (${challenge.x402.amountUsdc} USDC). Waiting for wallet signature...`
+        );
+        const txHash = await payX402Usdc({
+          senderAddress: user.stellarAddress,
+          receiver: challenge.x402.receiver,
+          amountUsdc: challenge.x402.amountUsdc,
+          assetIssuer: challenge.x402.assetIssuer,
+          memo: challenge.x402.memo,
+        });
+
+        const verifiedRes = await apiFetch<{ task: ReconciliationTask }>(
+          `/v1/tasks/${taskId}/verify-x402`,
+          {
+            method: "POST",
+            headers: { "X-PAYMENT": txHash },
+          }
+        );
+        if (detail) setDetail({ ...detail, task: verifiedRes.task });
+        setInfo(`x402 payment verified (${txHash.slice(0, 10)}...) and Audit Report generated.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "x402 verification failed");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const executeSignedEscrowTx = async (
+    requestResponse: EscrowRequestResponse,
+    signerAddress: string
+  ): Promise<Awaited<ReturnType<typeof sendTransaction>>> => {
+    if (!requestResponse.unsignedTransaction) {
+      throw new Error("Trustless Work did not return an unsignedTransaction XDR");
+    }
+
+    setInfo("Waiting for Stellar wallet signature...");
+    const signedTxXdr = await signEscrowTransaction({
+      unsignedTransaction: requestResponse.unsignedTransaction,
+      address: signerAddress,
+    });
+
+    setInfo("Submitting signed transaction through Trustless Work...");
+    const sent = await sendTransaction(signedTxXdr);
+    if (sent.status !== "SUCCESS") {
+      throw new Error(sent.message || "Trustless Work transaction submission failed");
+    }
+    return sent;
+  };
+
+  const handleDeployEscrow = async (): Promise<void> => {
+    if (!detail || !user?.stellarAddress || !escrowConfig) {
+      setError("Connect your Stellar wallet first.");
+      return;
+    }
+    const workerPayoutAddress = detail.worker?.smartAccountId || detail.worker?.stellarAddress;
+    const workerSignerAddress = detail.worker?.stellarAddress || detail.worker?.smartAccountId;
+    if (!workerPayoutAddress || !workerSignerAddress) {
+      setError("Assigned worker must have a Passkey Smart Account or Stellar wallet address before deploying escrow.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("deploy");
+    try {
+      const engagementId = `verifai-${detail.task.id.slice(0, 8)}`;
+      const selectedAsset =
+        escrowConfig.assets?.[detail.task.bountyAsset] ?? {
+          symbol: escrowConfig.usdcSymbol,
+          issuer: escrowConfig.usdcTrustlineAddress,
+        };
+      const payload: InitializeSingleReleaseEscrowPayload = {
+        signer: user.stellarAddress,
+        engagementId,
+        title: detail.task.title,
+        description: detail.task.description,
+        roles: {
+          approver: user.stellarAddress,
+          serviceProvider: workerSignerAddress,
+          platformAddress: escrowConfig.platformAddress,
+          releaseSigner: user.stellarAddress,
+          disputeResolver: escrowConfig.disputeResolverAddress,
+          receiver: workerPayoutAddress,
+        },
+        platformFee: escrowConfig.platformFeePercent,
+        amount: Number(detail.task.bountyUsdc),
+        trustline: {
+          symbol: selectedAsset.symbol,
+          address: selectedAsset.issuer,
+        },
+        milestones: [
+          {
+            description: `Complete reconciliation audit for ${detail.task.invoiceFilename} vs ${detail.task.ledgerFilename}`,
+          },
+        ],
+      };
+
+      const deployRes = await deployEscrow(payload, "single-release");
+      const sent = await executeSignedEscrowTx(deployRes, user.stellarAddress);
+      let contractId: string | undefined;
+      if (isInitializeEscrowResponse(sent)) {
+        contractId = sent.contractId;
+        setEscrowState(sent.contractId, sent.escrow as SingleReleaseEscrow);
+      }
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId,
+          engagementId,
+          escrowStatus: "deployed",
+          nextStatus: "escrow_deployed",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo(
+        contractId
+          ? `Single-release escrow deployed (${contractId.slice(0, 8)}...).`
+          : "Single-release escrow deployed."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to deploy escrow");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleFundEscrow = async (): Promise<void> => {
+    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
+      setError("Escrow contract and connected Stellar wallet are required.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("fund");
+    try {
+      const payload: FundEscrowPayload = {
+        contractId: detail.task.escrowContractId,
+        signer: user.stellarAddress,
+        amount: Number(detail.task.bountyUsdc),
+      };
+      const fundRes = await fundEscrow(payload, "single-release");
+      await executeSignedEscrowTx(fundRes, user.stellarAddress);
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId: detail.task.escrowContractId,
+          escrowStatus: "working",
+          nextStatus: "escrow_funded",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo(`Locked ${detail.task.bountyUsdc} USDC into Trustless Work escrow.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to fund escrow");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCompleteMilestone = async (): Promise<void> => {
+    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
+      setError("Escrow contract and connected Stellar wallet are required.");
+      return;
+    }
+    if (!detail.task.reportHash) {
+      setError("Run the x402 AI Audit Report first so your deliverable hash can be anchored.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("complete");
+    try {
+      const evidenceRef = detail.task.zkProof
+        ? `zk-noir:${detail.task.zkProof.publicInputs.proofCommitment}`
+        : `sha256:${detail.task.reportHash}`;
+      const payload: ChangeMilestoneStatusPayload = {
+        contractId: detail.task.escrowContractId,
+        milestoneIndex: "0",
+        newStatus: "completed",
+        newEvidence: evidenceRef,
+        serviceProvider: user.stellarAddress,
+      };
+      const statusRes = await changeMilestoneStatus(payload, "single-release");
+      await executeSignedEscrowTx(statusRes, user.stellarAddress);
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId: detail.task.escrowContractId,
+          escrowStatus: "pendingApproval",
+          nextStatus: "in_review",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo("Submitted verified audit proof to Trustless Work escrow.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update milestone status");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApproveMilestone = async (): Promise<void> => {
+    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
+      setError("Escrow contract and connected Stellar wallet are required.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("approve");
+    try {
+      const payload: ApproveMilestonePayload = {
+        contractId: detail.task.escrowContractId,
+        milestoneIndex: "0",
+        approver: user.stellarAddress,
+      };
+      const approveRes = await approveMilestone(payload, "single-release");
+      await executeSignedEscrowTx(approveRes, user.stellarAddress);
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId: detail.task.escrowContractId,
+          escrowStatus: "pendingRelease",
+          nextStatus: "approved",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo("Milestone approved on-chain. Ready to release USDC.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to approve milestone");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleReleaseFunds = async (): Promise<void> => {
+    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
+      setError("Escrow contract and connected Stellar wallet are required.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("release");
+    try {
+      const payload: SingleReleaseReleaseFundsPayload = {
+        contractId: detail.task.escrowContractId,
+        releaseSigner: user.stellarAddress,
+      };
+      const releaseRes = await releaseFunds(payload, "single-release");
+      await executeSignedEscrowTx(releaseRes, user.stellarAddress);
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId: detail.task.escrowContractId,
+          escrowStatus: "released",
+          nextStatus: "completed",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo(`Released ${detail.task.bountyUsdc} USDC to worker via Soroban escrow.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to release funds");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleStartDispute = async (): Promise<void> => {
+    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
+      setError("Escrow contract and connected Stellar wallet are required.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("dispute");
+    try {
+      const payload: SingleReleaseStartDisputePayload = {
+        contractId: detail.task.escrowContractId,
+        signer: user.stellarAddress,
+      };
+      const disputeRes = await startDispute(payload, "single-release");
+      await executeSignedEscrowTx(disputeRes, user.stellarAddress);
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId: detail.task.escrowContractId,
+          escrowStatus: "inDispute",
+          nextStatus: "disputed",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo("Dispute raised on-chain. Funds are frozen pending dispute resolver decision.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start dispute");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResolveDispute = async (recipientAddress: string): Promise<void> => {
+    if (!detail?.task.escrowContractId || !user?.stellarAddress) {
+      setError("Escrow contract and connected Stellar wallet are required.");
+      return;
+    }
+
+    setError(null);
+    setInfo(null);
+    setBusyAction("resolve");
+    try {
+      const payload: SingleReleaseResolveDisputePayload = {
+        contractId: detail.task.escrowContractId,
+        disputeResolver: user.stellarAddress,
+        distributions: [
+          {
+            address: recipientAddress,
+            amount: Number(detail.task.bountyUsdc),
+          },
+        ],
+      };
+      const resolveRes = await resolveDispute(payload, "single-release");
+      await executeSignedEscrowTx(resolveRes, user.stellarAddress);
+
+      await apiFetch(`/v1/tasks/${taskId}/escrow/confirm`, {
+        method: "POST",
+        body: JSON.stringify({
+          contractId: detail.task.escrowContractId,
+          escrowStatus: "resolved",
+          nextStatus: "resolved",
+        }),
+      });
+      await loadWorkspaceData();
+      setInfo("Dispute resolved on-chain and funds distributed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resolve dispute");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleGenerateZkProof = async (): Promise<void> => {
+    setError(null);
+    setInfo(null);
+    setBusyAction("zk");
+    try {
+      const res = await apiFetch<{ task: ReconciliationTask }>(`/v1/tasks/${taskId}/zk-proof`, {
+        method: "POST",
+      });
+      if (detail) setDetail({ ...detail, task: res.task });
+      setInfo(
+        "Noir Zero-Knowledge Compliance Proof generated! Private document data stays off-chain."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to generate ZK compliance proof");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleVerifyZkProof = async (): Promise<void> => {
+    setError(null);
+    setInfo(null);
+    setBusyAction("zk");
+    try {
+      const res = await apiFetch<{ valid: boolean; reason?: string }>(
+        `/v1/tasks/${taskId}/zk-verify`,
+        { method: "POST" }
+      );
+      if (res.valid) {
+        setInfo("ZK Compliance Proof cryptographically verified: all constraints satisfied.");
+      } else {
+        setError(res.reason || "ZK proof verification failed");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "ZK verification failed");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  if (!detail || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-zinc-400">
+        Loading workspace...
+      </div>
+    );
+  }
+
+  const { task, creator, worker, messages } = detail;
+  const isCreator = user.id === task.creatorId;
+  const isWorker = user.id === task.workerId;
+  const isDisputeResolver = Boolean(
+    escrowConfig &&
+      user.stellarAddress &&
+      user.stellarAddress === escrowConfig.disputeResolverAddress
+  );
+  const explorerNet =
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "public" : "testnet";
+  const activeContextEscrow =
+    contextEscrow && contextEscrow.contractId === task.escrowContractId
+      ? contextEscrow
+      : null;
+
+  const verticalMeta = getVerticalMeta(task.vertical);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-verifai-grid">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#070a0f]/85 backdrop-blur-xl">
+        <div className="mx-auto max-w-7xl px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <Link href="/tasks" className="text-zinc-400 hover:text-zinc-100 inline-flex items-center gap-1.5 text-xs shrink-0">
+              <ArrowLeft className="h-4 w-4" /> Tasks
+            </Link>
+            <span className="text-zinc-700">/</span>
+            <VerifaiLogo size="sm" className="hidden sm:inline-flex shrink-0" />
+            <span className="font-display font-semibold text-zinc-100 truncate max-w-xs sm:max-w-md">
+              {task.title}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs shrink-0">
+            <span className="hidden md:inline rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-emerald-300 font-medium">
+              {verticalMeta.label}
+            </span>
+            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-zinc-200 capitalize">
+              {task.status.replace(/_/g, " ")}
+            </span>
+            <span className="font-mono font-bold text-emerald-400">
+              {task.bountyUsdc} {task.bountyAsset || "USDC"}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 mx-auto max-w-7xl w-full px-6 py-6 space-y-6">
+        <EscrowProgressStepper status={task.status} />
+        {error && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3.5 text-xs text-red-300">
+            {error}
+          </div>
+        )}
+        {info && (
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-300">
+            {info}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <MetricCard
+            label="Invoice Total"
+            value={`$${task.reconciliationSummary.invoiceTotalAmount.toLocaleString()}`}
+          />
+          <MetricCard
+            label="Ledger Total"
+            value={`$${task.reconciliationSummary.ledgerTotalAmount.toLocaleString()}`}
+          />
+          <MetricCard
+            label="Net Variance"
+            value={`$${task.reconciliationSummary.netVariance.toLocaleString()}`}
+            highlight={task.reconciliationSummary.netVariance !== 0}
+          />
+          <MetricCard
+            label="Flagged Discrepancies"
+            value={task.reconciliationSummary.discrepancies.length}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="space-y-6">
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-zinc-100">Detected Discrepancies</h2>
+              {task.reconciliationSummary.discrepancies.length === 0 ? (
+                <p className="text-xs text-zinc-400">Zero discrepancies detected.</p>
+              ) : (
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  {task.reconciliationSummary.discrepancies.map((disc) => (
+                    <div
+                      key={disc.id}
+                      className={clsx("rounded-lg border p-3 text-xs", {
+                        "border-emerald-500/30 bg-emerald-500/5": disc.resolved,
+                        "border-amber-500/30 bg-amber-500/5": !disc.resolved,
+                      })}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="inline-flex items-center gap-1 font-semibold uppercase text-[10px] text-amber-300">
+                          <AlertTriangle className="h-3 w-3" /> {disc.type.replace(/_/g, " ")}
+                        </span>
+                        {(isWorker || isCreator) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleResolveDiscrepancy(disc.id, !disc.resolved)}
+                            className="text-[11px] text-emerald-400 hover:underline"
+                          >
+                            {disc.resolved ? "Resolved ✓" : "Mark Resolved"}
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-zinc-300 leading-relaxed">{disc.explanation}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-zinc-100">Acceptance Checklist</h2>
+              <div className="space-y-2">
+                {task.checklist.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => void handleToggleChecklist(item.id)}
+                    className="w-full flex items-start gap-2.5 text-left text-xs text-zinc-200 hover:text-white"
+                  >
+                    {item.completed ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <Circle className="h-4 w-4 text-zinc-500 shrink-0 mt-0.5" />
+                    )}
+                    <span
+                      className={clsx({
+                        "line-through text-zinc-500": item.completed,
+                      })}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 flex flex-col h-[600px]">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3 mb-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Bot className="h-4 w-4 text-sky-400" />
+                <span>Verifai AI Copilot</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleVerifyX402()}
+                disabled={busyAction === "x402" || (!isWorker && !isCreator)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
+              >
+                <FileCheck className="h-3.5 w-3.5" />
+                {busyAction === "x402" ? "Verifying..." : "x402 Audit Report"}
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+              {messages.length === 0 ? (
+                <div className="text-xs text-zinc-500 space-y-2">
+                  <p>Ask the AI Copilot to explain any discrepancy or guide your audit:</p>
+                  <p className="italic text-zinc-400">
+                    &ldquo;Walk me through the highest-severity discrepancies and how to document them.&rdquo;
+                  </p>
+                </div>
+              ) : (
+                messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={clsx(
+                      "rounded-lg p-3 text-xs leading-relaxed whitespace-pre-wrap",
+                      {
+                        "bg-zinc-800 text-zinc-100 ml-6": msg.sender === "worker",
+                        "bg-zinc-950 border border-zinc-800 text-zinc-200 mr-6":
+                          msg.sender === "copilot",
+                      }
+                    )}
+                  >
+                    {msg.content}
+                  </div>
+                ))
+              )}
+
+              {task.reportMarkdown && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-emerald-300">
+                      Verified Audit Report (SHA-256: {task.reportHash?.slice(0, 12)}...)
+                    </span>
+                    {!task.zkProof ? (
+                      <button
+                        type="button"
+                        disabled={busyAction === "zk"}
+                        onClick={() => void handleGenerateZkProof()}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        {busyAction === "zk" ? "Proving..." : "Mint Noir ZK Proof"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyAction === "zk"}
+                        onClick={() => void handleVerifyZkProof()}
+                        className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Verify Noir ZK Proof
+                      </button>
+                    )}
+                  </div>
+                  {task.zkProof && (
+                    <div className="rounded border border-emerald-500/30 bg-[#070a0f] p-2 font-mono text-[10px] text-emerald-300 break-all">
+                      Noir Commitment: {task.zkProof.publicInputs.proofCommitment}
+                    </div>
+                  )}
+                  <pre className="whitespace-pre-wrap font-sans text-zinc-300">
+                    {task.reportMarkdown}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => void handleAskCopilot(e)}
+              className="mt-3 pt-3 border-t border-zinc-800 flex gap-2"
+            >
+              <input
+                type="text"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder="Ask Copilot about an invoice or variance..."
+                className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={asking}
+                className="rounded-lg bg-sky-500 px-3 py-2 text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                <Lock className="h-4 w-4 text-emerald-400" />
+                <span>Trustless Work Escrow</span>
+              </div>
+              {task.escrowContractId && (
+                <button
+                  type="button"
+                  onClick={() => void handleSyncIndexedEscrow()}
+                  disabled={busyAction === "sync"}
+                  className="text-zinc-400 hover:text-zinc-100"
+                  title="Sync on-chain escrow balance"
+                >
+                  <RefreshCw
+                    className={clsx("h-3.5 w-3.5", {
+                      "animate-spin": busyAction === "sync",
+                    })}
+                  />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <InfoRow label="Business" value={creator?.name || "—"} />
+              <InfoRow label="Worker" value={worker?.name || "Unclaimed"} />
+              {worker?.smartAccountId && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-400">Worker Passkey</span>
+                  <a
+                    href={`https://stellar.expert/explorer/${explorerNet}/contract/${worker.smartAccountId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-sky-400 hover:underline"
+                  >
+                    {worker.smartAccountId.slice(0, 6)}...{worker.smartAccountId.slice(-4)}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              )}
+              <InfoRow
+                label="Escrow Amount"
+                value={`${task.bountyUsdc} ${task.bountyAsset || "USDC"}`}
+              />
+              {task.oracleSnapshot && (
+                <InfoRow
+                  label="FX Oracle"
+                  value={task.oracleSnapshot.provider}
+                />
+              )}
+              <InfoRow label="Escrow Status" value={task.escrowStatus || "Not deployed"} />
+              {indexedEscrow && typeof indexedEscrow.balance === "number" && (
+                <InfoRow label="On-Chain Balance" value={`${indexedEscrow.balance} USDC`} />
+              )}
+              {activeContextEscrow && (
+                <InfoRow
+                  label="Platform Fee"
+                  value={`${activeContextEscrow.platformFee}% (${activeContextEscrow.trustline.symbol})`}
+                />
+              )}
+              {task.escrowContractId && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-400">Contract</span>
+                  <a
+                    href={`https://stellar.expert/explorer/${explorerNet}/contract/${task.escrowContractId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-emerald-400 hover:underline"
+                  >
+                    {task.escrowContractId.slice(0, 6)}...{task.escrowContractId.slice(-4)}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              )}
+              {task.x402TxHash && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-400">x402 Receipt</span>
+                  <a
+                    href={`https://stellar.expert/explorer/${explorerNet}/tx/${task.x402TxHash}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-sky-400 hover:underline"
+                  >
+                    {task.x402TxHash.slice(0, 6)}...{task.x402TxHash.slice(-4)}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-zinc-800 space-y-2.5">
+              {!task.workerId && !isCreator && (
+                <EscrowActionButton
+                  label="1. Claim Reconciliation Task"
+                  loading={busyAction === "claim"}
+                  onClick={() => void handleClaimTask()}
+                />
+              )}
+
+              {isCreator && task.workerId && !task.escrowContractId && (
+                <EscrowActionButton
+                  label="2. Deploy Trustless Work Escrow"
+                  loading={busyAction === "deploy"}
+                  onClick={() => void handleDeployEscrow()}
+                />
+              )}
+
+              {isCreator && task.escrowContractId && task.status === "escrow_deployed" && (
+                <EscrowActionButton
+                  label={`3. Lock ${task.bountyUsdc} ${task.bountyAsset || "USDC"} in Escrow`}
+                  loading={busyAction === "fund"}
+                  onClick={() => void handleFundEscrow()}
+                />
+              )}
+
+              {isWorker && task.escrowContractId && task.status === "escrow_funded" && (
+                <EscrowActionButton
+                  label="4. Submit Verified Proof to Escrow"
+                  loading={busyAction === "complete"}
+                  onClick={() => void handleCompleteMilestone()}
+                />
+              )}
+
+              {isCreator && task.escrowContractId && task.status === "in_review" && (
+                <EscrowActionButton
+                  label="5a. Approve Deliverable"
+                  loading={busyAction === "approve"}
+                  onClick={() => void handleApproveMilestone()}
+                />
+              )}
+
+              {isCreator &&
+                task.escrowContractId &&
+                (task.status === "approved" || task.status === "in_review") && (
+                  <EscrowActionButton
+                    label={`5b. Release ${task.bountyAsset || "USDC"} to Worker`}
+                    loading={busyAction === "release"}
+                    onClick={() => void handleReleaseFunds()}
+                  />
+                )}
+
+              {(isCreator || isWorker) &&
+                task.escrowContractId &&
+                task.status !== "completed" &&
+                task.status !== "resolved" &&
+                task.status !== "disputed" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartDispute()}
+                    disabled={busyAction !== null}
+                    className="w-full rounded-lg border border-red-500/40 bg-red-500/10 py-2 text-xs font-medium text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                  >
+                    Raise Dispute
+                  </button>
+                )}
+
+              {isDisputeResolver &&
+                task.escrowContractId &&
+                task.status === "disputed" &&
+                worker?.stellarAddress &&
+                creator?.stellarAddress && (
+                  <div className="space-y-2 pt-2 border-t border-zinc-800">
+                    <div className="text-[11px] font-semibold text-amber-300">
+                      Dispute Resolver Controls
+                    </div>
+                    <EscrowActionButton
+                      label="Resolve → Pay Worker"
+                      loading={busyAction === "resolve"}
+                      onClick={() => void handleResolveDispute(worker.stellarAddress!)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleResolveDispute(creator.stellarAddress!)}
+                      disabled={busyAction !== null}
+                      className="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 py-2 text-xs font-medium text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+                    >
+                      Resolve → Refund Business
+                    </button>
+                  </div>
+                )}
+            </div>
+          </div>
+        </div>
+
+        <StellarTreasuryPanel
+          userStellarAddress={user.stellarAddress}
+          defaultAmount={task.bountyUsdc}
+        />
+      </main>
+    </div>
+  );
+};
+
+interface EscrowProgressStepperProps {
+  status: string;
+}
+
+const ESCROW_STAGES: Array<{ key: string; label: string }> = [
+  { key: "open", label: "Posted" },
+  { key: "claimed", label: "Claimed" },
+  { key: "escrow_deployed", label: "Escrow Deployed" },
+  { key: "escrow_funded", label: "USDC Locked" },
+  { key: "in_review", label: "In Review" },
+  { key: "approved", label: "Approved" },
+  { key: "completed", label: "Released" },
+];
+
+const EscrowProgressStepper = ({ status }: EscrowProgressStepperProps): React.JSX.Element => {
+  const isDisputed = status === "disputed";
+  const isResolved = status === "resolved";
+  const activeIdx = isResolved
+    ? ESCROW_STAGES.length - 1
+    : Math.max(
+        0,
+        ESCROW_STAGES.findIndex((s) => s.key === status)
+      );
+
+  return (
+    <div className="rounded-xl border border-white/10 bg-[#0c111b]/80 px-5 py-3.5 overflow-x-auto">
+      <div className="flex items-center justify-between gap-2 min-w-[600px]">
+        {ESCROW_STAGES.map((stage, idx) => {
+          const isReached = !isDisputed && idx <= activeIdx;
+          const isCurrent = !isDisputed && idx === activeIdx;
+          return (
+            <div key={stage.key} className="flex items-center gap-2 flex-1 last:flex-none">
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={clsx(
+                    "inline-flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-mono font-bold border",
+                    {
+                      "bg-emerald-500 text-zinc-950 border-emerald-400": isReached,
+                      "bg-zinc-900 text-zinc-500 border-zinc-700": !isReached,
+                    }
+                  )}
+                >
+                  {idx + 1}
+                </span>
+                <span
+                  className={clsx("text-xs font-medium", {
+                    "text-emerald-300": isCurrent,
+                    "text-zinc-200": isReached && !isCurrent,
+                    "text-zinc-500": !isReached,
+                  })}
+                >
+                  {stage.label}
+                </span>
+              </div>
+              {idx < ESCROW_STAGES.length - 1 && (
+                <div
+                  className={clsx("h-px flex-1", {
+                    "bg-emerald-500/60": !isDisputed && idx < activeIdx,
+                    "bg-zinc-800": isDisputed || idx >= activeIdx,
+                  })}
+                />
+              )}
+            </div>
+          );
+        })}
+        {isDisputed && (
+          <span className="ml-2 rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-red-300 shrink-0">
+            Disputed
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface MetricCardProps {
+  label: string;
+  value: string | number;
+  highlight?: boolean;
+}
+
+const MetricCard = ({ label, value, highlight }: MetricCardProps): React.JSX.Element => {
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+      <div className="text-xs text-zinc-400">{label}</div>
+      <div
+        className={clsx("mt-1 text-xl font-bold font-mono", {
+          "text-amber-400": Boolean(highlight),
+          "text-zinc-50": !highlight,
+        })}
+      >
+        {value}
+      </div>
+    </div>
+  );
+};
+
+interface InfoRowProps {
+  label: string;
+  value: string;
+}
+
+const InfoRow = ({ label, value }: InfoRowProps): React.JSX.Element => {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-zinc-400">{label}</span>
+      <span className="text-zinc-200 font-medium">{value}</span>
+    </div>
+  );
+};
+
+interface EscrowActionButtonProps {
+  label: string;
+  loading: boolean;
+  onClick: () => void;
+}
+
+const EscrowActionButton = ({
+  label,
+  loading,
+  onClick,
+}: EscrowActionButtonProps): React.JSX.Element => {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+    >
+      <Coins className="h-3.5 w-3.5" />
+      {loading ? "Processing..." : label}
+    </button>
+  );
+};
+
+export default TaskWorkspacePage;

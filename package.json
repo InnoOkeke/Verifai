@@ -1,0 +1,19 @@
+{
+  "name": "verifai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-powered financial reconciliation backed by Trustless Work Soroban escrow and x402 verification on Stellar",
+  "scripts": {
+    "dev:api": "pnpm --filter @verifai/api dev",
+    "dev:web": "pnpm --filter @verifai/web dev",
+    "build": "pnpm --filter @verifai/api build && pnpm --filter @verifai/web build",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @verifai/api db:generate",
+    "db:migrate": "pnpm --filter @verifai/api db:migrate",
+    "db:push": "pnpm --filter @verifai/api db:push"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}
