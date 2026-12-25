@@ -1,23 +1,20 @@
 import React from "react";
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
 import clsx from "clsx";
 import { TrustlessWorkProvider } from "@/components/TrustlessWorkProvider";
 import "./globals.css";
 
 const inter = Inter({
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-inter",
 });
 
-const spaceGrotesk = Space_Grotesk({
+const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
-  variable: "--font-space-grotesk",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains-mono",
+  weight: ["400", "500", "600"],
+  variable: "--font-ibm-plex-mono",
 });
 
 export const metadata: Metadata = {
@@ -32,11 +29,8 @@ interface RootLayoutProps {
 
 const RootLayout = ({ children }: RootLayoutProps): React.JSX.Element => {
   return (
-    <html
-      lang="en"
-      className={clsx("dark", inter.variable, spaceGrotesk.variable, jetbrainsMono.variable)}
-    >
-      <body className="min-h-screen bg-[#070a0f] font-sans text-zinc-50 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <html lang="en" className={clsx("dark", inter.variable, ibmPlexMono.variable)}>
+      <body className="min-h-screen bg-[#070a0f] font-sans text-[15px] leading-relaxed text-zinc-50 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
         <TrustlessWorkProvider>{children}</TrustlessWorkProvider>
       </body>
     </html>

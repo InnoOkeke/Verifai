@@ -173,15 +173,15 @@ export const StellarTreasuryPanel = ({
     <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
         <div>
-          <h3 className="text-sm font-semibold text-zinc-100">
+          <h3 className="font-display text-[15px] font-semibold text-zinc-100">
             Stellar Treasury Rails (Cross-Chain Funding &amp; Yield)
           </h3>
-          <p className="text-xs text-zinc-400">
+          <p className="text-[13px] text-zinc-400 mt-0.5">
             Bridge USDC from Ethereum/Base/Solana via Circle CCTP or deploy earned USDC into Blend v2.1.
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-zinc-800 bg-[#070a0f] p-1 text-xs shrink-0">
+        <div className="inline-flex rounded-lg border border-zinc-800 bg-[#070a0f] p-1 text-[13px] shrink-0">
           <button
             type="button"
             onClick={() => {

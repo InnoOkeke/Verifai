@@ -51,14 +51,14 @@ const HomePage = (): React.JSX.Element => {
       <main className="flex-1 mx-auto max-w-6xl px-6 py-16 sm:py-24 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-7">
-            <h1 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-zinc-50 leading-[1.08]">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-semibold tracking-tight text-zinc-50 leading-[1.08]">
               Specialist work for ordinary people,{" "}
               <span className="text-emerald-500">
                 backed by trustless escrow.
               </span>
             </h1>
 
-            <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
+            <p className="mt-6 text-base sm:text-[17px] text-zinc-400 leading-relaxed max-w-2xl">
               From insurance claims, medical billing, taxes, benefits, and immigration paperwork to
               M&amp;A, supply chain, and global trade. Verifai pairs domain AI Copilots with
               programmable Stellar USDC escrow so payment follows verified delivery.
@@ -80,18 +80,24 @@ const HomePage = (): React.JSX.Element => {
               </Link>
             </div>
 
-            <div className="mt-10 grid grid-cols-3 gap-4 border-t border-zinc-800 pt-6 text-xs">
+            <div className="mt-10 grid grid-cols-3 gap-5 border-t border-zinc-800 pt-6">
               <div>
-                <div className="font-mono text-base font-bold text-zinc-100">8 Verticals</div>
-                <div className="text-zinc-400 mt-0.5">Claims to Global Trade</div>
+                <div className="font-display text-lg font-semibold tabular-nums text-zinc-100">
+                  8 Verticals
+                </div>
+                <div className="text-[13px] text-zinc-400 mt-0.5">Claims to Global Trade</div>
               </div>
               <div>
-                <div className="font-mono text-base font-bold text-emerald-500">Non-Custodial</div>
-                <div className="text-zinc-400 mt-0.5">Trustless Work Soroban</div>
+                <div className="font-display text-lg font-semibold text-emerald-500">
+                  Non-Custodial
+                </div>
+                <div className="text-[13px] text-zinc-400 mt-0.5">Trustless Work Soroban</div>
               </div>
               <div>
-                <div className="font-mono text-base font-bold text-sky-400">Zero Passwords</div>
-                <div className="text-zinc-400 mt-0.5">Stellar Smart Account Kit</div>
+                <div className="font-display text-lg font-semibold text-sky-400">
+                  Zero Passwords
+                </div>
+                <div className="text-[13px] text-zinc-400 mt-0.5">Stellar Smart Account Kit</div>
               </div>
             </div>
           </div>
@@ -108,7 +114,7 @@ const HomePage = (): React.JSX.Element => {
                 </span>
               </div>
 
-              <div className="space-y-3.5 text-xs">
+              <div className="space-y-3.5 text-[13px]">
                 <PipelineStep
                   step="01"
                   title="Business Locks USDC Escrow"
@@ -172,8 +178,8 @@ const HomePage = (): React.JSX.Element => {
                       {v.tier === "core" ? "Core Ops" : "Enterprise"}
                     </span>
                   </div>
-                  <h3 className="font-display font-semibold text-sm text-zinc-100">{v.label}</h3>
-                  <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">{v.tagline}</p>
+                  <h3 className="font-display font-semibold text-[15px] text-zinc-100">{v.label}</h3>
+                  <p className="mt-1.5 text-[13px] text-zinc-400 leading-relaxed">{v.tagline}</p>
                 </div>
               </div>
             ))}
@@ -228,7 +234,7 @@ const HomePage = (): React.JSX.Element => {
       </main>
 
       <footer className="border-t border-zinc-800 bg-[#070a0f]">
-        <div className="mx-auto max-w-6xl px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+        <div className="mx-auto max-w-6xl px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-[13px] text-zinc-500">
           <VerifaiLogo size="sm" />
           <div className="flex items-center gap-6">
             <Link href="/tasks" className="hover:text-zinc-200 transition-colors">
@@ -262,8 +268,8 @@ const PipelineStep = ({ step, title, desc, accent }: PipelineStepProps): React.J
     <div className="flex items-start gap-3.5 rounded-xl border border-zinc-800 bg-[#070a0f] p-3.5">
       <span className={badgeClasses}>{step}</span>
       <div>
-        <div className="font-semibold text-zinc-100">{title}</div>
-        <div className="mt-0.5 text-zinc-400 leading-relaxed">{desc}</div>
+        <div className="font-semibold text-zinc-100 text-sm">{title}</div>
+        <div className="mt-0.5 text-[13px] text-zinc-400 leading-relaxed">{desc}</div>
       </div>
     </div>
   );

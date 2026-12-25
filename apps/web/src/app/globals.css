@@ -6,6 +6,11 @@ body {
   background-color: #070a0f;
   color: #f4f4f5;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  letter-spacing: -0.025em;
 }
 
 .bg-verifai-grid {

@@ -772,7 +772,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-zinc-200 capitalize">
               {task.status.replace(/_/g, " ")}
             </span>
-            <span className="font-mono font-bold text-emerald-400">
+            <span className="tabular-nums font-semibold text-[15px] text-emerald-400">
               {task.bountyUsdc} {task.bountyAsset || "USDC"}
             </span>
           </div>
@@ -815,19 +815,19 @@ const TaskWorkspacePage = (): React.JSX.Element => {
           </div>
         )}
 
-        <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-4 flex flex-col md:flex-row md:items-start justify-between gap-4 text-xs">
-          <div className="space-y-1 max-w-3xl">
-            <div className="font-semibold text-zinc-200">Work Brief &amp; Rules</div>
+        <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5 flex flex-col md:flex-row md:items-start justify-between gap-4 text-[13px]">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="font-semibold text-zinc-100 text-sm">Work Brief &amp; Rules</div>
             <p className="text-zinc-400 leading-relaxed whitespace-pre-wrap">{task.description}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0 font-mono text-[11px]">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 text-xs">
             {task.deliverableFormat && (
-              <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 text-zinc-300">
+              <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-3 py-1.5 text-zinc-300 font-medium">
                 Deliverable: {task.deliverableFormat}
               </span>
             )}
             {task.deadlineAt && (
-              <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-1 text-zinc-300">
+              <span className="rounded-md border border-zinc-800 bg-[#070a0f] px-3 py-1.5 tabular-nums text-zinc-300 font-medium">
                 SLA Due: {new Date(task.deadlineAt).toLocaleDateString()}
               </span>
             )}
@@ -993,7 +993,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                     onClick={() => {
                       if (isWorker) void handleToggleChecklist(item.id);
                     }}
-                    className={clsx("w-full flex items-start gap-2.5 text-left text-xs text-zinc-200", {
+                    className={clsx("w-full flex items-start gap-2.5 text-left text-[13px] text-zinc-200", {
                       "hover:text-white cursor-pointer": isWorker,
                       "cursor-default opacity-90": !isWorker,
                     })}
@@ -1048,7 +1048,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                   <div
                     key={msg.id}
                     className={clsx(
-                      "rounded-lg p-3 text-xs leading-relaxed whitespace-pre-wrap",
+                      "rounded-lg p-3.5 text-[13px] leading-relaxed whitespace-pre-wrap",
                       {
                         "bg-zinc-800 text-zinc-100 ml-6": msg.sender === "worker",
                         "bg-zinc-950 border border-zinc-800 text-zinc-200 mr-6":
@@ -1115,7 +1115,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="Ask Copilot about an invoice or variance..."
-                  className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+                  className="flex-1 h-10 rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 text-[13px] text-zinc-100 focus:border-sky-500 focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -1421,10 +1421,10 @@ interface MetricCardProps {
 
 const MetricCard = ({ label, value, highlight }: MetricCardProps): React.JSX.Element => {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-      <div className="text-xs text-zinc-400">{label}</div>
+    <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5">
+      <div className="text-xs font-medium text-zinc-400">{label}</div>
       <div
-        className={clsx("mt-1 text-xl font-bold font-mono", {
+        className={clsx("mt-1.5 font-display text-2xl font-semibold tabular-nums", {
           "text-amber-400": Boolean(highlight),
           "text-zinc-50": !highlight,
         })}

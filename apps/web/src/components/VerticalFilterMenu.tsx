@@ -107,7 +107,7 @@ export const VerticalFilterMenu = ({
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
         className={clsx(
-          "h-9 inline-flex items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors",
+          "h-10 inline-flex items-center gap-2 rounded-lg border px-3.5 text-[13px] font-medium transition-colors",
           {
             "border-emerald-500/50 bg-[#0c111b] text-zinc-100": value !== "all",
             "border-zinc-800 bg-[#0c111b] text-zinc-200 hover:border-zinc-700": value === "all",
@@ -116,13 +116,13 @@ export const VerticalFilterMenu = ({
       >
         <VerticalIcon
           verticalId={(activeVertical?.id ?? "all") as TaskVerticalId | "all"}
-          className={clsx("h-3.5 w-3.5 shrink-0", {
+          className={clsx("h-4 w-4 shrink-0", {
             "text-emerald-400": value !== "all",
             "text-zinc-400": value === "all",
           })}
         />
         <span>{activeVertical ? activeVertical.label : "All Verticals"}</span>
-        <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+        <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 tabular-nums text-[11px] text-zinc-300">
           {activeVertical ? counts[activeVertical.id] ?? 0 : totalCount}
         </span>
         <ChevronDown
@@ -155,14 +155,14 @@ export const VerticalFilterMenu = ({
                 <Layers className="h-3.5 w-3.5" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold">All Verticals</div>
-                <div className="text-[11px] text-zinc-500 truncate">
+                <div className="text-[13px] font-semibold">All Verticals</div>
+                <div className="text-xs text-zinc-500 truncate">
                   Every specialist workflow
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono text-[11px] text-zinc-400">{totalCount}</span>
+              <span className="tabular-nums text-xs text-zinc-400">{totalCount}</span>
               {value === "all" && <Check className="h-3.5 w-3.5 text-emerald-400" />}
             </div>
           </button>
@@ -202,12 +202,12 @@ export const VerticalFilterMenu = ({
                       <VerticalIcon verticalId={item.id} className="h-3.5 w-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{item.label}</div>
-                      <div className="text-[11px] text-zinc-500 truncate">{item.tagline}</div>
+                      <div className="text-[13px] font-medium truncate">{item.label}</div>
+                      <div className="text-xs text-zinc-500 truncate">{item.tagline}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] text-zinc-500">
+                    <span className="tabular-nums text-xs text-zinc-500">
                       {counts[item.id] ?? 0}
                     </span>
                     {selected && <Check className="h-3.5 w-3.5 text-emerald-400" />}
@@ -252,12 +252,12 @@ export const VerticalFilterMenu = ({
                       <VerticalIcon verticalId={item.id} className="h-3.5 w-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{item.label}</div>
-                      <div className="text-[11px] text-zinc-500 truncate">{item.tagline}</div>
+                      <div className="text-[13px] font-medium truncate">{item.label}</div>
+                      <div className="text-xs text-zinc-500 truncate">{item.tagline}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] text-zinc-500">
+                    <span className="tabular-nums text-xs text-zinc-500">
                       {counts[item.id] ?? 0}
                     </span>
                     {selected && <Check className="h-3.5 w-3.5 text-emerald-400" />}

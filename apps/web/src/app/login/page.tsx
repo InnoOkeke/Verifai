@@ -96,7 +96,7 @@ const LoginPage = (): React.JSX.Element => {
           <VerifaiLogo size="md" showTagline />
         </Link>
 
-        <div className="grid grid-cols-2 rounded-xl border border-zinc-800 bg-[#070a0f] p-1 mb-6 text-xs font-medium">
+        <div className="grid grid-cols-2 rounded-xl border border-zinc-800 bg-[#070a0f] p-1 mb-6 text-sm font-medium">
           <button
             type="button"
             onClick={() => handleSwitchMode("signin")}
@@ -131,17 +131,17 @@ const LoginPage = (): React.JSX.Element => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                 Email (optional, only needed to link a new device)
               </label>
               <div className="relative">
-                <Mail className="h-4 w-4 text-zinc-500 absolute left-3.5 top-2.5" />
+                <Mail className="h-4 w-4 text-zinc-500 absolute left-3.5 top-3" />
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@company.com"
-                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] pl-10 pr-3.5 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                  className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] pl-10 pr-3.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             </div>
@@ -168,7 +168,7 @@ const LoginPage = (): React.JSX.Element => {
               {loading ? "Authenticating..." : "Sign In with Passkey"}
             </button>
 
-            <p className="text-center text-xs text-zinc-400">
+            <p className="text-center text-[13px] text-zinc-400">
               First time on Verifai?{" "}
               <button
                 type="button"
@@ -191,35 +191,35 @@ const LoginPage = (): React.JSX.Element => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Full Name</label>
+              <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">Full Name</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Alex Rivera"
-                className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Email Address</label>
+              <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">Email Address</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@company.com"
-                className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">Primary Role</label>
+              <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">Primary Role</label>
               <select
                 value={defaultRole}
                 onChange={(e) => setDefaultRole(e.target.value as DefaultRole)}
-                className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 py-2 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
               >
                 <option value="worker">Worker (Audit with AI Copilot &amp; Earn USDC)</option>
                 <option value="business">Business (Post Work Orders &amp; Fund Escrow)</option>

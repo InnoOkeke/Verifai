@@ -286,10 +286,10 @@ export const CreateWorkOrderModal = ({
       >
         <div className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
           <div>
-            <h2 className="font-display text-base font-semibold text-zinc-50">
+            <h2 className="font-display text-lg font-semibold text-zinc-50">
               New Work Order
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-[13px] text-zinc-400 mt-0.5">
               {step === 1
                 ? "Define your exact scope, deliverable, turnaround SLA, and escrow bounty."
                 : "Attach optional encrypted documents and set the conditions for escrow release."}
@@ -305,7 +305,7 @@ export const CreateWorkOrderModal = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 border-b border-zinc-800 bg-[#070a0f] text-xs font-medium">
+        <div className="grid grid-cols-2 border-b border-zinc-800 bg-[#070a0f] text-[13px] font-medium">
           <button
             type="button"
             onClick={() => setStep(1)}
@@ -339,14 +339,14 @@ export const CreateWorkOrderModal = ({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                     Workflow Category
                   </label>
                   <div className="relative">
                     <select
                       value={vertical}
                       onChange={(e) => handleSelectVertical(e.target.value as TaskVerticalId)}
-                      className="w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs font-medium text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm font-medium text-zinc-100 focus:border-zinc-600 focus:outline-none"
                     >
                       <optgroup label="Core Operations">
                         {YC_VERTICALS.filter((v) => v.tier === "core").map((v) => (
@@ -368,7 +368,7 @@ export const CreateWorkOrderModal = ({
 
                 {vertical === "custom" ? (
                   <div>
-                    <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                    <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                       Custom Workflow Name
                     </label>
                     <input
@@ -376,19 +376,19 @@ export const CreateWorkOrderModal = ({
                       value={customVerticalLabel}
                       onChange={(e) => setCustomVerticalLabel(e.target.value)}
                       placeholder="e.g. Vendor Security Audit, Lease Review"
-                      className="w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                     />
                   </div>
                 ) : (
-                  <div className="rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 flex items-center gap-2.5 self-end h-10">
+                  <div className="rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 flex items-center gap-2.5 self-end h-11">
                     <VerticalIcon verticalId={vertical} className="h-4 w-4 text-emerald-400 shrink-0" />
-                    <span className="text-[11px] text-zinc-400 truncate">{selectedMeta.tagline}</span>
+                    <span className="text-xs text-zinc-400 truncate">{selectedMeta.tagline}</span>
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                   Work Order Title
                 </label>
                 <input
@@ -397,12 +397,12 @@ export const CreateWorkOrderModal = ({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={selectedMeta.exampleTitle}
-                  className="w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                  className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                   Work Brief, SOP &amp; Custom Rules
                 </label>
                 <textarea
@@ -411,22 +411,22 @@ export const CreateWorkOrderModal = ({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={selectedMeta.exampleBrief}
-                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 leading-relaxed focus:border-zinc-600 focus:outline-none"
+                  className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 leading-relaxed focus:border-zinc-600 focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-zinc-500">
+                <p className="mt-1.5 text-xs text-zinc-500">
                   Injected directly into the operator&apos;s AI Copilot so every company rule and edge case is enforced.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                     Expected Deliverable
                   </label>
                   <select
                     value={deliverablePreset}
                     onChange={(e) => setDeliverablePreset(e.target.value)}
-                    className="w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                    className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   >
                     {DELIVERABLE_PRESETS.map((preset) => (
                       <option key={preset} value={preset}>
@@ -441,16 +441,16 @@ export const CreateWorkOrderModal = ({
                       value={customDeliverable}
                       onChange={(e) => setCustomDeliverable(e.target.value)}
                       placeholder="e.g. Annotated PDF + Summary Table"
-                      className="mt-2 w-full h-9 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                      className="mt-2 w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                     />
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                     Turnaround SLA
                   </label>
-                  <div className="grid grid-cols-5 gap-1 rounded-lg border border-zinc-800 bg-[#070a0f] p-1 text-[11px]">
+                  <div className="grid grid-cols-5 gap-1 rounded-lg border border-zinc-800 bg-[#070a0f] p-1 text-xs">
                     {(
                       [
                         { id: "24h", label: "24h" },
@@ -464,7 +464,7 @@ export const CreateWorkOrderModal = ({
                         key={opt.id}
                         type="button"
                         onClick={() => setSlaPreset(opt.id)}
-                        className={clsx("h-8 rounded-md font-medium transition-colors", {
+                        className={clsx("h-9 rounded-md font-medium transition-colors", {
                           "bg-zinc-100 text-zinc-950 font-semibold": slaPreset === opt.id,
                           "text-zinc-400 hover:text-zinc-100": slaPreset !== opt.id,
                         })}
@@ -478,7 +478,7 @@ export const CreateWorkOrderModal = ({
                       type="date"
                       value={customDate}
                       onChange={(e) => setCustomDate(e.target.value)}
-                      className="mt-2 w-full h-9 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                      className="mt-2 w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm text-zinc-100 focus:border-zinc-600 focus:outline-none"
                     />
                   )}
                 </div>
@@ -486,7 +486,7 @@ export const CreateWorkOrderModal = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                     Fixed Escrow Bounty
                   </label>
                   <input
@@ -496,17 +496,17 @@ export const CreateWorkOrderModal = ({
                     step="0.01"
                     value={bountyUsdc}
                     onChange={(e) => setBountyUsdc(e.target.value)}
-                    className="w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm font-mono text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                    className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3.5 text-sm font-semibold tabular-nums text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  <label className="block text-[13px] font-medium text-zinc-300 mb-1.5">
                     Settlement Dollar
                   </label>
                   <select
                     value={bountyAsset}
                     onChange={(e) => setBountyAsset(e.target.value as SupportedSettlementAsset)}
-                    className="w-full h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs font-mono text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                    className="w-full h-11 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-sm font-medium text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   >
                     <option value="USDC">USDC (Circle)</option>
                     <option value="EURC">EURC (Euro Coin)</option>
@@ -519,16 +519,16 @@ export const CreateWorkOrderModal = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-lg border border-zinc-800 px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-900"
+                  className="rounded-lg border border-zinc-800 px-4 py-2.5 text-[13px] font-medium text-zinc-300 hover:bg-zinc-900"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleContinueStep}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-5 py-2.5 text-[13px] font-semibold text-zinc-950 hover:bg-emerald-400"
                 >
-                  Continue <ArrowRight className="h-3.5 w-3.5" />
+                  Continue <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -751,7 +751,7 @@ export const CreateWorkOrderModal = ({
                         value={criterion}
                         onChange={(e) => handleCriterionChange(idx, e.target.value)}
                         placeholder="Describe a verifiable requirement..."
-                        className="flex-1 h-9 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                        className="flex-1 h-10 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                       />
                       <button
                         type="button"
@@ -771,19 +771,19 @@ export const CreateWorkOrderModal = ({
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 px-4 py-2.5 text-[13px] font-medium text-zinc-300 hover:bg-zinc-900"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" /> Back
+                  <ArrowLeft className="h-4 w-4" /> Back
                 </button>
                 <div className="flex items-center gap-3">
-                  <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400">
+                  <span className="hidden sm:inline-flex items-center gap-1 tabular-nums text-xs text-zinc-400">
                     <Clock className="h-3.5 w-3.5 text-zinc-500" />
                     {slaPreset === "custom" ? customDate || "Custom SLA" : `${slaPreset} SLA`}
                   </span>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                    className="rounded-lg bg-emerald-500 px-5 py-2.5 text-[13px] font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
                   >
                     {submitting ? "Encrypting & Publishing..." : "Publish Work Order"}
                   </button>
