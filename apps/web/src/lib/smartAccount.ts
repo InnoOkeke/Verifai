@@ -4,16 +4,24 @@ import {
   type SmartAccountConfig,
 } from "smart-account-kit";
 import { Networks } from "@stellar/stellar-sdk";
+import { getApiUrl } from "@/lib/api";
 
 const DEFAULT_TESTNET_RPC = "https://soroban-testnet.stellar.org";
 const DEFAULT_TESTNET_ACCOUNT_WASM =
   "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
 const DEFAULT_TESTNET_WEBAUTHN_VERIFIER =
   "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
-const DEFAULT_TESTNET_RELAYER_URL =
-  "https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev";
 
 let smartAccountKitInstance: SmartAccountKit | null = null;
+
+const resolveRelayerUrl = (): string => {
+  const configured = process.env.NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL?.trim();
+  const rawUrl = configured && configured.length > 0 ? configured : `${getApiUrl()}/v1/relayer`;
+  if (rawUrl.startsWith("/")) {
+    return new URL(rawUrl, window.location.origin).toString();
+  }
+  return rawUrl;
+};
 
 export const getSmartAccountKit = (): SmartAccountKit => {
   if (typeof window === "undefined") {
@@ -32,8 +40,7 @@ export const getSmartAccountKit = (): SmartAccountKit => {
     process.env.NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH ?? DEFAULT_TESTNET_ACCOUNT_WASM;
   const webauthnVerifierAddress =
     process.env.NEXT_PUBLIC_WEBAUTHN_VERIFIER_ADDRESS ?? DEFAULT_TESTNET_WEBAUTHN_VERIFIER;
-  const relayerUrl =
-    process.env.NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL ?? DEFAULT_TESTNET_RELAYER_URL;
+  const relayerUrl = resolveRelayerUrl();
 
   const config: SmartAccountConfig = {
     rpcUrl,

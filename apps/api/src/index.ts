@@ -10,6 +10,7 @@ import { taskRoutes } from "./routes/tasks.js";
 import { copilotRoutes } from "./routes/copilot.js";
 import { escrowRoutes } from "./routes/escrow.js";
 import { integrationsRoutes } from "./routes/integrations.js";
+import { relayerRoutes } from "./routes/relayer.js";
 
 const app = Fastify({
   logger: {
@@ -56,6 +57,7 @@ await app.register(taskRoutes);
 await app.register(copilotRoutes);
 await app.register(escrowRoutes);
 await app.register(integrationsRoutes);
+await app.register(relayerRoutes);
 
 const shutdown = async () => {
   app.log.info("Shutting down Verifai API...");

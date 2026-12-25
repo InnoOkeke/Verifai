@@ -29,6 +29,15 @@ const envSchema = z.object({
   X402_RECEIVER_ADDRESS: z.string().min(56).max(56),
   X402_PRICE_USDC: z.coerce.number().positive().default(0.1),
 
+  RELAYER_SECRET_KEY: z
+    .string()
+    .optional()
+    .default("")
+    .refine(
+      (v) => v === "" || /^S[A-Z2-7]{55}$/.test(v),
+      "RELAYER_SECRET_KEY must be a valid Stellar secret key (S...)"
+    ),
+
   LLM_BASE_URL: z.string().url(),
   LLM_API_KEY: z.string().min(1),
   LLM_MODEL: z.string().min(1),
