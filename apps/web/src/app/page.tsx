@@ -12,6 +12,7 @@ import {
   Fingerprint,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
+import { VerticalIcon } from "@/components/VerticalFilterMenu";
 import { YC_VERTICALS } from "@/lib/verticals";
 
 const HomePage = (): React.JSX.Element => {
@@ -136,48 +137,44 @@ const HomePage = (): React.JSX.Element => {
         </div>
 
         <section id="verticals" className="mt-24 space-y-10">
-          <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-50">
+          <div className="max-w-2xl">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-50">
               High-Value Specialist Verticals
             </h2>
-            <p className="mt-2 text-sm text-zinc-400 max-w-2xl">
+            <p className="mt-2.5 text-sm text-zinc-400 leading-relaxed">
               Not a generic freelancer marketplace. Purpose-built AI SOPs, verification rubrics, and
               conditional escrow for complex administrative, financial, and compliance operations.
             </p>
           </div>
 
-          <div className="space-y-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
-              Core Operations &amp; Compliance
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              {coreVerticals.map((v) => (
-                <div
-                  key={v.id}
-                  className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5 hover:border-emerald-500/40 transition-colors"
-                >
-                  <div className="font-display font-semibold text-sm text-zinc-100">{v.label}</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[...coreVerticals, ...enterpriseVerticals].map((v) => (
+              <div
+                key={v.id}
+                className="rounded-2xl border border-zinc-800 bg-[#0c111b] p-5 hover:border-zinc-700 transition-colors flex flex-col justify-between"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-[#070a0f] text-emerald-400">
+                      <VerticalIcon verticalId={v.id} className="h-4 w-4" />
+                    </div>
+                    <span
+                      className={clsx(
+                        "rounded-md border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider",
+                        {
+                          "border-zinc-800 bg-[#070a0f] text-zinc-400": v.tier === "core",
+                          "border-sky-500/30 bg-sky-500/10 text-sky-300": v.tier === "enterprise",
+                        }
+                      )}
+                    >
+                      {v.tier === "core" ? "Core Ops" : "Enterprise"}
+                    </span>
+                  </div>
+                  <h3 className="font-display font-semibold text-sm text-zinc-100">{v.label}</h3>
                   <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">{v.tagline}</p>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-sky-400">
-              Complex Enterprise &amp; Global Commerce
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {enterpriseVerticals.map((v) => (
-                <div
-                  key={v.id}
-                  className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5 hover:border-sky-500/40 transition-colors"
-                >
-                  <div className="font-display font-semibold text-base text-zinc-100">{v.label}</div>
-                  <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">{v.tagline}</p>
-                </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
         </section>
 

@@ -14,9 +14,12 @@ import {
   Building2,
   Briefcase,
   ShieldCheck,
+  Search,
+  X,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
+import { VerticalFilterMenu, VerticalIcon } from "@/components/VerticalFilterMenu";
 import {
   apiFetch,
   type OracleSnapshot,
@@ -73,6 +76,7 @@ const TasksPage = (): React.JSX.Element => {
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState<boolean>(false);
   const [filterVertical, setFilterVertical] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [workerTab, setWorkerTab] = useState<WorkerTab>("available");
   const [businessTab, setBusinessTab] = useState<BusinessTab>("all");
 
@@ -257,10 +261,20 @@ const TasksPage = (): React.JSX.Element => {
       ? workerAvailableTasks
       : workerMyTasks;
 
-  const filteredTasks =
-    filterVertical === "all"
-      ? roleScopedTasks
-      : roleScopedTasks.filter((t) => t.vertical === filterVertical);
+  const verticalCounts = roleScopedTasks.reduce<Record<string, number>>((acc, item) => {
+    acc[item.vertical] = (acc[item.vertical] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredTasks = roleScopedTasks.filter((t) => {
+    const matchesVertical = filterVertical === "all" || t.vertical === filterVertical;
+    const matchesQuery =
+      normalizedQuery.length === 0 ||
+      t.title.toLowerCase().includes(normalizedQuery) ||
+      t.description.toLowerCase().includes(normalizedQuery);
+    return matchesVertical && matchesQuery;
+  });
 
   const explorerNet =
     process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "public" : "testnet";
@@ -321,20 +335,20 @@ const TasksPage = (): React.JSX.Element => {
               <button
                 type="button"
                 onClick={() => void handleBindWallet()}
-                className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-emerald-300 hover:bg-emerald-500/20"
-                title="Click to switch connected Stellar wallet"
+                className="rounded-lg border border-zinc-800 bg-[#0c111b] px-3 py-1.5 font-mono text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                title="Connected Stellar wallet (click to switch)"
               >
                 {user.stellarAddress.slice(0, 6)}...{user.stellarAddress.slice(-4)}
               </button>
-            ) : (
+            ) : isBusiness ? (
               <button
                 type="button"
                 onClick={() => void handleBindWallet()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-medium text-amber-300 hover:bg-amber-500/20"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-[#0c111b] px-3 py-1.5 font-medium text-zinc-200 hover:border-zinc-600"
               >
-                <Wallet className="h-3.5 w-3.5" /> Connect Stellar Wallet
+                <Wallet className="h-3.5 w-3.5 text-zinc-400" /> Connect Funding Wallet
               </button>
-            )}
+            ) : null}
             {isBusiness && (
               <button
                 type="button"
@@ -424,98 +438,134 @@ const TasksPage = (): React.JSX.Element => {
           </div>
         )}
 
-        {isBusiness ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-4 text-xs">
-            {(
-              [
-                { id: "all", label: `All Orders (${tasks.length})` },
-                {
-                  id: "open",
-                  label: `Open (${tasks.filter((t) => t.status === "open").length})`,
-                },
-                {
-                  id: "needs_funding",
-                  label: `Needs Escrow Lock (${tasks.filter((t) => t.status === "claimed" || t.status === "escrow_deployed").length})`,
-                },
-                {
-                  id: "in_review",
-                  label: `Ready for Review (${tasks.filter((t) => t.status === "in_review" || t.status === "approved").length})`,
-                },
-                { id: "completed", label: `Settled (${businessCompleted.length})` },
-              ] as Array<{ id: BusinessTab; label: string }>
-            ).map((tab) => (
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2">
+          {isBusiness ? (
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-800 bg-[#0c111b] p-1 text-xs">
+              {(
+                [
+                  { id: "all", label: "All", count: tasks.length },
+                  {
+                    id: "open",
+                    label: "Open",
+                    count: tasks.filter((t) => t.status === "open").length,
+                  },
+                  {
+                    id: "needs_funding",
+                    label: "Needs Escrow",
+                    count: tasks.filter(
+                      (t) => t.status === "claimed" || t.status === "escrow_deployed"
+                    ).length,
+                  },
+                  {
+                    id: "in_review",
+                    label: "In Review",
+                    count: tasks.filter(
+                      (t) => t.status === "in_review" || t.status === "approved"
+                    ).length,
+                  },
+                  { id: "completed", label: "Settled", count: businessCompleted.length },
+                ] as Array<{ id: BusinessTab; label: string; count: number }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBusinessTab(tab.id)}
+                  className={clsx(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-colors",
+                    {
+                      "bg-zinc-100 text-zinc-950 font-semibold": businessTab === tab.id,
+                      "text-zinc-400 hover:text-zinc-100": businessTab !== tab.id,
+                    }
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={clsx("font-mono text-[10px]", {
+                      "text-zinc-600": businessTab === tab.id,
+                      "text-zinc-500": businessTab !== tab.id,
+                    })}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-[#0c111b] p-1 text-xs self-start">
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setBusinessTab(tab.id)}
-                className={clsx("rounded-lg px-3.5 py-2 font-medium border transition-colors", {
-                  "bg-emerald-500 text-zinc-950 border-emerald-500 font-semibold":
-                    businessTab === tab.id,
-                  "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
-                    businessTab !== tab.id,
-                })}
+                onClick={() => setWorkerTab("available")}
+                className={clsx(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition-colors",
+                  {
+                    "bg-zinc-100 text-zinc-950 font-semibold": workerTab === "available",
+                    "text-zinc-400 hover:text-zinc-100": workerTab !== "available",
+                  }
+                )}
               >
-                {tab.label}
+                <span>Available Queue</span>
+                <span
+                  className={clsx("font-mono text-[10px]", {
+                    "text-zinc-600": workerTab === "available",
+                    "text-zinc-500": workerTab !== "available",
+                  })}
+                >
+                  {workerAvailableTasks.length}
+                </span>
               </button>
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-4 text-xs">
-            <button
-              type="button"
-              onClick={() => setWorkerTab("available")}
-              className={clsx("rounded-lg px-4 py-2 font-medium border transition-colors", {
-                "bg-sky-500 text-zinc-950 border-sky-500 font-semibold":
-                  workerTab === "available",
-                "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
-                  workerTab !== "available",
-              })}
-            >
-              Available Work Queue ({workerAvailableTasks.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setWorkerTab("my_jobs")}
-              className={clsx("rounded-lg px-4 py-2 font-medium border transition-colors", {
-                "bg-emerald-500 text-zinc-950 border-emerald-500 font-semibold":
-                  workerTab === "my_jobs",
-                "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
-                  workerTab !== "my_jobs",
-              })}
-            >
-              My Jobs ({workerMyTasks.length})
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => setWorkerTab("my_jobs")}
+                className={clsx(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition-colors",
+                  {
+                    "bg-zinc-100 text-zinc-950 font-semibold": workerTab === "my_jobs",
+                    "text-zinc-400 hover:text-zinc-100": workerTab !== "my_jobs",
+                  }
+                )}
+              >
+                <span>My Jobs</span>
+                <span
+                  className={clsx("font-mono text-[10px]", {
+                    "text-zinc-600": workerTab === "my_jobs",
+                    "text-zinc-500": workerTab !== "my_jobs",
+                  })}
+                >
+                  {workerMyTasks.length}
+                </span>
+              </button>
+            </div>
+          )}
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setFilterVertical("all")}
-            className={clsx("rounded-lg px-3 py-1.5 font-medium border transition-colors", {
-              "bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold":
-                filterVertical === "all",
-              "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
-                filterVertical !== "all",
-            })}
-          >
-            All Verticals
-          </button>
-          {YC_VERTICALS.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              onClick={() => setFilterVertical(v.id)}
-              className={clsx("rounded-lg px-3 py-1.5 font-medium border transition-colors", {
-                "bg-zinc-100 text-zinc-950 border-zinc-100 font-semibold":
-                  filterVertical === v.id,
-                "bg-[#0c111b] text-zinc-400 border-zinc-800 hover:text-zinc-200":
-                  filterVertical !== v.id,
-              })}
-            >
-              {v.label}
-            </button>
-          ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 sm:flex-none sm:w-56">
+              <Search className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search work orders..."
+                className="h-9 w-full rounded-lg border border-zinc-800 bg-[#0c111b] pl-8 pr-7 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <VerticalFilterMenu
+              value={filterVertical}
+              onChange={setFilterVertical}
+              counts={verticalCounts}
+              totalCount={roleScopedTasks.length}
+            />
+          </div>
         </div>
 
         {error && (
@@ -564,7 +614,8 @@ const TasksPage = (): React.JSX.Element => {
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#070a0f] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+                          <VerticalIcon verticalId={vMeta.id} className="h-3 w-3 text-emerald-400" />
                           {vMeta.label}
                         </span>
                         <span
