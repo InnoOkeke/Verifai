@@ -262,7 +262,7 @@ const TasksPage = (): React.JSX.Element => {
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
             Claim a verified task across insurance claims, medical billing, taxes, benefits,
-            immigration, M&amp;A, supply chain, or global trade—and get paid in Stellar USDC.
+            immigration, M&amp;A, supply chain, or global trade, and get paid in Stellar USDC.
           </p>
         </div>
 
@@ -384,7 +384,7 @@ const TasksPage = (): React.JSX.Element => {
                 >
                   {YC_VERTICALS.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.label} — {v.tagline}
+                      {v.label}: {v.tagline}
                     </option>
                   ))}
                 </select>

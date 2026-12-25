@@ -139,13 +139,13 @@ const LoginPage = (): React.JSX.Element => {
                 1-Click Passkey Sign In
               </h1>
               <p className="mt-1.5 text-sm text-zinc-400">
-                Sign in instantly with Touch ID, Face ID, or Windows Hello—no passwords required.
+                Sign in instantly with Touch ID, Face ID, or Windows Hello. No passwords required.
               </p>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                Email (optional — only needed to link a new device)
+                Email (optional, only needed to link a new device)
               </label>
               <div className="relative">
                 <Mail className="h-4 w-4 text-zinc-500 absolute left-3.5 top-2.5" />
@@ -199,7 +199,7 @@ const LoginPage = (): React.JSX.Element => {
                 Email + Passkey Account
               </h1>
               <p className="mt-1.5 text-sm text-zinc-400">
-                Deploys your gasless Stellar Smart Account on Soroban—no passwords or seed phrases.
+                Deploys your gasless Stellar Smart Account on Soroban. No passwords or seed phrases.
               </p>
             </div>
 

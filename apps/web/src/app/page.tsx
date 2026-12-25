@@ -7,8 +7,6 @@ import {
   ArrowRight,
   Coins,
   Lock,
-  CheckCircle2,
-  Zap,
   ShieldCheck,
   Wallet,
   Fingerprint,
@@ -50,11 +48,6 @@ const HomePage = (): React.JSX.Element => {
       <main className="flex-1 mx-auto max-w-6xl px-6 py-16 sm:py-24 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-7">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-medium text-emerald-300 mb-6">
-              <Zap className="h-3.5 w-3.5" />
-              AI-Powered Expert Work &bull; Trustless Work Escrow &bull; Stellar Smart Accounts
-            </div>
-
             <h1 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-zinc-50 leading-[1.08]">
               Specialist work for ordinary people,{" "}
               <span className="text-emerald-500">
@@ -64,7 +57,7 @@ const HomePage = (): React.JSX.Element => {
 
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-2xl">
               From insurance claims, medical billing, taxes, benefits, and immigration paperwork to
-              M&amp;A, supply chain, and global trade—Verifai pairs domain AI Copilots with
+              M&amp;A, supply chain, and global trade. Verifai pairs domain AI Copilots with
               programmable Stellar USDC escrow so payment follows verified delivery.
             </p>
 
@@ -122,7 +115,7 @@ const HomePage = (): React.JSX.Element => {
                 <PipelineStep
                   step="02"
                   title="Worker Onboards via Passkey"
-                  desc="1-click WebAuthn Passkey deploys a gasless Soroban Smart Account—no seed phrases or XLM."
+                  desc="1-click WebAuthn Passkey deploys a gasless Soroban Smart Account with no seed phrases or XLM."
                   accent="sky"
                 />
                 <PipelineStep
@@ -148,7 +141,7 @@ const HomePage = (): React.JSX.Element => {
               High-Value Specialist Verticals
             </h2>
             <p className="mt-2 text-sm text-zinc-400 max-w-2xl">
-              Not a generic freelancer marketplace—purpose-built AI SOPs, verification rubrics, and
+              Not a generic freelancer marketplace. Purpose-built AI SOPs, verification rubrics, and
               conditional escrow for complex administrative, financial, and compliance operations.
             </p>
           </div>

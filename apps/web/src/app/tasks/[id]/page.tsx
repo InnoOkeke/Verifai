@@ -933,7 +933,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
 
             <div className="space-y-2 text-xs">
-              <InfoRow label="Business" value={creator?.name || "—"} />
+              <InfoRow label="Business" value={creator?.name || "N/A"} />
               <InfoRow label="Worker" value={worker?.name || "Unclaimed"} />
               {worker?.smartAccountId && (
                 <div className="flex items-center justify-between">

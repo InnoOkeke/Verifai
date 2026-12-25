@@ -208,7 +208,7 @@ export function reconcileRecords(
         invoiceAmount: invNorm,
         ledgerAmount: ledgerNorm,
         delta,
-        explanation: `Amount mismatch on "${inv.id}" (${inv.counterparty}): Primary is ${inv.amount} ${inv.currency} (${invNorm} ${settlementCurrency}), Ledger is ${ledgerRow.amount} ${ledgerRow.currency} (${ledgerNorm} ${settlementCurrency}) — delta ${delta > 0 ? "+" : ""}${delta} ${settlementCurrency}.`,
+        explanation: `Amount mismatch on "${inv.id}" (${inv.counterparty}): Primary is ${inv.amount} ${inv.currency} (${invNorm} ${settlementCurrency}), Ledger is ${ledgerRow.amount} ${ledgerRow.currency} (${ledgerNorm} ${settlementCurrency}), delta ${delta > 0 ? "+" : ""}${delta} ${settlementCurrency}.`,
         resolved: false,
       });
     } else {

@@ -21,9 +21,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Verifai — AI-Powered Expert Work Backed by Trustless Stellar Escrow",
+  title: "Verifai | AI-Powered Expert Work Backed by Trustless Stellar Escrow",
   description:
-    "AI-guided execution for insurance claims, medical billing, taxes, benefits, immigration, M&A, supply chain, and global trade—settled in Stellar USDC via Trustless Work.",
+    "AI-guided execution for insurance claims, medical billing, taxes, benefits, immigration, M&A, supply chain, and global trade, settled in Stellar USDC via Trustless Work.",
 };
 
 interface RootLayoutProps {
