@@ -326,23 +326,18 @@ export const payX402WithPasskey = async (params: {
   amountUsdc: string;
   smartAccountId: string;
 }): Promise<string> => {
-  await ensurePasskeyWalletReady(params.smartAccountId);
-  const kit = getSmartAccountKit();
-  const result = await kit.transfer(
-    params.usdcSacAddress,
-    params.receiver,
-    Number(params.amountUsdc)
-  );
-  if (!result.success) {
-    throw new Error(
-      result.error?.message ||
-        "Smart Account x402 USDC transfer failed. Ensure your Smart Account holds at least 0.10 USDC."
-    );
-  }
-  if (!result.hash) {
-    throw new Error("Smart Account x402 transfer did not return a transaction hash.");
-  }
-  return result.hash;
+  const stroops = BigInt(Math.round(Number(params.amountUsdc) * 10_000_000));
+  const { hash } = await invokeEscrowContractWithPasskey({
+    contractId: params.usdcSacAddress,
+    method: "transfer",
+    args: [
+      Address.fromString(params.smartAccountId).toScVal(),
+      Address.fromString(params.receiver).toScVal(),
+      nativeToScVal(stroops, { type: "i128" }),
+    ],
+    smartAccountId: params.smartAccountId,
+  });
+  return hash;
 };
 
 export const supplyBlendWithPasskey = async (params: {
