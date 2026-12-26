@@ -29,7 +29,7 @@ Today, companies face two broken options:
 ### The Verifai Solution
 Verifai combines **vertical AI Copilots** with **Stellar's programmable financial rails**:
 - **The AI provides the domain expertise:** Businesses define their exact scope, SOPs, deliverable format, turnaround SLA, and pass/fail acceptance criteria. Verifai injects those rules alongside deterministic variance analysis into a specialist AI Copilot so an ordinary operator can execute work to expert standard.
-- **Programmable Stellar escrow enforces payment:** Funds (`USDC`, `EURC`, or `PYUSD`) lock in non-custodial **Trustless Work** Soroban escrow contracts and release in ~5 seconds only when acceptance criteria are met and cryptographically proven.
+- **Programmable Stellar escrow enforces payment:** Funds (`USDC` or `EURC`) lock in non-custodial **Trustless Work** Soroban escrow contracts and release in ~5 seconds only when acceptance criteria are met and cryptographically proven.
 - **Zero crypto friction:** Both Business operators and Workers onboard with **1-Click Passkey Smart Accounts** (Face ID / Touch ID / Windows Hello) with zero passwords, zero seed phrases, zero browser wallet extensions, and zero XLM gas fees.
 
 ---
@@ -58,19 +58,20 @@ Verifai was engineered for **Stellar Hacks: Full Orbit**, integrating live Sorob
 
 | Primitive | How Verifai Uses It | Live Testnet Endpoint / Contract |
 | :--- | :--- | :--- |
-| **Trustless Work Single-Release Escrow** | Non-custodial Soroban escrow separating Business (`approver` / `releaseSigner`), Worker (`serviceProvider` / `receiver`), Platform, and Dispute Resolver roles across **USDC, EURC, and PYUSD**. | Deployer: `CDHBR6AFWLSLZGAQSXGYRBUEMZHV4AYHH7EAXVOU5VKOV3P5LSERR37D` |
+| **Trustless Work Single-Release Escrow** | Non-custodial Soroban escrow separating Business (`approver` / `releaseSigner`), Worker (`serviceProvider` / `receiver`), Platform, and Dispute Resolver roles across **USDC and EURC**. | Deployer: `CDHBR6AFWLSLZGAQSXGYRBUEMZHV4AYHH7EAXVOU5VKOV3P5LSERR37D` |
 | **Stellar Smart Account Kit + OpenZeppelin v0.8** | 1-click WebAuthn Passkey onboarding deploying gasless Soroban Smart Accounts (`C...`) for both Businesses and Workers. Signs Soroban `SorobanAuthorizationEntry` calls directly via `kit.signAuthEntry`. | WASM Hash: `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`<br/>WebAuthn Verifier: `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
 | **Self-Hosted Gasless Soroban Relayer** | Dedicated backend relayer (`POST /v1/relayer`) with serialized transaction queuing, automatic Testnet Friendbot recovery, and 100% XLM fee sponsorship for Passkey deployments and escrow actions. | Sponsor: `GAGVHCV6OKITNZ3BGW4IZSFDGJS3OH4CN4MLLJ7XIDUK57L7KCT3KKRE` |
 | **HTTP `402` (`x402`) Micro-Payments** | Gates verified AI audit report generation behind an HTTP `402 Payment Required` challenge settled via 1-click Passkey Soroban USDC SAC transfer (`0.10 USDC`) verified on-chain. | USDC SAC: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
 | **Noir Zero-Knowledge Compliance Proofs** | Proves 100% checklist completion, zero unresolved high-severity discrepancies, and report hash binding without leaking client files on-chain. Anchored as `zk-noir:<commitment>` in escrow evidence. | Circuit: [`circuits/compliance_proof/src/main.nr`](circuits/compliance_proof/src/main.nr) |
-| **Reflector SEP-40 Price Oracles** | Live Soroban RPC simulations fetching on-chain FX (`EUR`, `GBP`, `CAD`, `BRL`) and crypto (`USDC`, `XLM`) prices to normalize multi-currency discrepancies and compute each Smart Account's combined live **USD balance** (`USDC + EURC + PYUSD`). | FX Oracle: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`<br/>Crypto Oracle: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
+| **Reflector SEP-40 Price Oracles** | Live Soroban RPC simulations fetching on-chain FX (`EUR`, `GBP`, `CAD`, `BRL`) and crypto (`USDC`, `XLM`) prices to normalize multi-currency discrepancies and compute each Smart Account's combined live **USD balance** (`USDC + EURC`). | FX Oracle: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`<br/>Crypto Oracle: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
 | **Circle CCTP v2 (Stellar Domain 27)** | End-to-end native USDC bridge from Base, Ethereum, Arbitrum, and OP Sepolia: burns USDC via `TokenMessengerV2.depositForBurn`, auto-polls Circle Iris attestations, and mints natively into the user's Stellar Smart Account gaslessly via Verifai's Relayer. | TokenMessengerV2 (EVM): `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`<br/>MessageTransmitter (Stellar): `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` |
-| **Blend v2.1 Yield Pool** | Reads live on-chain utilization, Supply APY (`get_reserve`), and user supplied positions (`get_positions`), letting Business and Worker Smart Accounts **Supply** and **Withdraw** idle USDC with 1-click Passkey (`submit`). | Pool: `CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF` |
+| **Blend v2.1 Yield Pool** | Reads live on-chain utilization, Supply APY (`get_reserve`), and user supplied positions (`get_positions`), letting Business and Worker Smart Accounts **Supply** and **Withdraw** idle balances with 1-click Passkey (`submit`). Uses native `XLM` on Testnet (see note below) and Circle `USDC`/`EURC` on Mainnet. | Pool: `CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF` |
 
 ### Why Verifai Integrates Circle CCTP v2 & Blend v2.1
 Both treasury rails live cleanly inside the **Smart Account & Treasury** modal (`Direct Deposit` | `Bridge (CCTP)` | `Yield (Blend)`) so the operational workspace stays clutter-free while solving two real enterprise treasury bottlenecks:
 1. **Why Circle CCTP v2 (Cross-Chain Bridge):** Most B2B finance teams already hold corporate USDC treasuries on Ethereum, Base, Arbitrum, or Optimism rather than Stellar. CCTP v2 lets a Business burn native USDC on its existing EVM chain and mint native USDC directly into an operator's isolated Stellar Passkey Smart Account (`C...`) with zero wrapped tokens, zero bridge custody risk, and gasless Stellar-side minting.
-2. **Why Blend v2.1 (Idle Treasury Yield):** Businesses pre-funding monthly audit budgets and Workers accumulating USDC payouts should not leave idle capital sitting at `0%` APY between work orders. Blend v2.1 turns every Verifai Smart Account into a self-custodial yield-bearing treasury (comparable to Mercury or Brex Treasury on-chain), allowing 1-click Passkey Supply and instant Withdraw whenever a new escrow needs funding.
+2. **Why Blend v2.1 (Idle Treasury Yield):** Businesses pre-funding monthly audit budgets and Workers accumulating payouts should not leave idle capital sitting at `0%` APY between work orders. Blend v2.1 turns every Verifai Smart Account into a self-custodial yield-bearing treasury (comparable to Mercury or Brex Treasury on-chain), allowing 1-click Passkey Supply and instant Withdraw whenever a new escrow needs funding.
+   - **Testnet Note (Why Blend defaults to `XLM` right now):** Blend's official Stellar `TestnetV2` pool (`CCEBVD...4HGF`) only lists native **`XLM`** and Blend's own mock Testnet USDC token rather than Circle's Testnet `USDC`/`EURC` SAC contracts. To make live on-chain `Supply` and `Withdraw` testable in 1 click without third-party mock faucets, Verifai defaults Blend yield to native **`XLM`** on Testnet (with gasless 50 Testnet XLM funding from our Relayer). On **Stellar Mainnet**, Blend v2 pools natively list Circle **`USDC`** and **`EURC`**, so idle stablecoins inside Verifai Smart Accounts supply directly into Blend with zero conversion.
 
 ---
 
@@ -122,7 +123,7 @@ flowchart LR
 ### Why Air-Gapped Corporate Treasuries Matter
 Enterprise CFOs do not want to connect a multi-million-dollar corporate treasury wallet directly to a web application. On Verifai:
 1. Each Business employee/operator signs in with their own isolated **Passkey Smart Account (`C...`)**.
-2. Corporate finance tops up that Smart Account with only the exact work order budget (`USDC`, `EURC`, or `PYUSD`) from any exchange, anchor, or treasury wallet.
+2. Corporate finance tops up that Smart Account with only the exact work order budget (`USDC` or `EURC`) from any exchange, anchor, or treasury wallet.
 3. The operator deploys, funds, approves, and releases escrows with **1-Click Passkey** while the corporate treasury stays completely offline and air-gapped.
 
 ---
@@ -142,7 +143,7 @@ sequenceDiagram
     W->>API: 2. Preview redacted brief -> Accept & Claim Work Order
     B->>API: 3. Deploy Escrow (1-Click, gasless via Relayer)
     API->>TW: Deploy single-release escrow (roles = Business C... & Worker C...)
-    B->>TW: 4. Lock USDC/EURC/PYUSD (1-Click Passkey -> Relayer submits)
+    B->>TW: 4. Lock USDC/EURC (1-Click Passkey -> Relayer submits)
     W->>API: 5. Audit with AI Copilot, pay x402 (Passkey), mint Noir ZK Proof
     W->>TW: 6. Submit Milestone Proof (zk-noir:<commitment>) via Passkey
     B->>TW: 7. Approve Deliverable & Release Funds via Passkey (~5s payout to Worker C...)
@@ -154,7 +155,7 @@ sequenceDiagram
 | **1. Published** | `open` | Business | Work order published to Worker Queue. Raw files AES-256-GCM encrypted in private vault; redacted to unassigned workers. |
 | **2. Claimed** | `claimed` | Worker | Exclusive single-worker lock. Raw files & AI Copilot unlock strictly for the assigned Worker. |
 | **3. Escrow Deployed** | `escrow_deployed` | Business + Relayer | Verifai Relayer pays XLM gas to deploy Trustless Work single-release Soroban escrow with Business & Worker `C...` Smart Accounts in `roles`. |
-| **4. Funds Locked** | `escrow_funded` | Business | Business signs `fund_escrow` with 1-Click Passkey; `USDC`/`EURC`/`PYUSD` locks in the Soroban contract. |
+| **4. Funds Locked** | `escrow_funded` | Business | Business signs `fund_escrow` with 1-Click Passkey; `USDC`/`EURC` locks in the Soroban contract. |
 | **5. Proof Submitted** | `in_review` | Worker | Worker resolves discrepancies, completes criteria, passes HTTP `402` USDC verification, mints Noir ZK proof, and anchors `zk-noir:<commitment>` via `change_milestone_status`. |
 | **6. Approved & Released** | `completed` | Business | Business signs `approve_milestone` and `release_funds` with 1-Click Passkey. Worker Smart Account receives payout in ~5s; source documents auto-purge immediately. |
 | **7. Dispute (If Needed)** | `disputed` -> `resolved` | Either Party / Resolver | Either party flags `dispute_escrow` via Passkey to freeze funds. Dispute Resolver arbitrates on-chain using the immutable audit report hash and Noir ZK proof. |
@@ -239,7 +240,7 @@ Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minute
 3. **Publish a B2B Work Order:**
    - Click **+ New Work Order** -> choose a vertical (or **Custom Workflow**), enter your scope/rules, deliverable format, SLA, and bounty.
    - Step 2: drop a PDF/Excel/CSV file (or toggle **Auto-Compare 2 Datasets**), customize the **Escrow Release Criteria**, and click **Publish Work Order**.
-   - Click **Deposit Funds** in the Business Console to view your Smart Account address (`C...`) and live on-chain `USDC` / `EURC` / `PYUSD` balances.
+   - Click **Deposit Funds** in the Business Console to view your Smart Account address (`C...`) and live on-chain `USDC` / `EURC` balances.
 4. **Test Worker Isolation & Execution:**
    - Open an Incognito window -> `/login` -> create a **Worker** account with a second email & Passkey.
    - Observe the dedicated **Worker Console** (no task-creation buttons) -> open the published work order and notice **Confidential B2B Preview Mode** (raw records & vault files locked until claimed).
@@ -326,7 +327,7 @@ verifai/
 │   │   ├── src/
 │   │   │   ├── db/                 # PostgreSQL schema (users, sessions, tasks, documents, copilot)
 │   │   │   ├── lib/
-│   │   │   │   ├── assets.ts       # Multi-dollar settlement metadata (USDC, EURC, PYUSD)
+│   │   │   │   ├── assets.ts       # Multi-currency settlement metadata (USDC, EURC)
 │   │   │   │   ├── llm.ts          # Vertical-aware AI Copilot & SHA-256 report generator
 │   │   │   │   ├── oracle.ts       # Live Reflector SEP-40 Soroban RPC simulation client
 │   │   │   │   ├── reconcile.ts    # Deterministic CSV/JSON/Clause variance engine

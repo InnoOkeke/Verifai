@@ -510,7 +510,6 @@ export const CreateWorkOrderModal = ({
                   >
                     <option value="USDC">USDC (Circle)</option>
                     <option value="EURC">EURC (Euro Coin)</option>
-                    <option value="PYUSD">PYUSD (PayPal)</option>
                   </select>
                 </div>
               </div>

@@ -487,10 +487,9 @@ const TasksPage = (): React.JSX.Element => {
             <div className="mt-2 font-display text-2xl font-semibold tabular-nums text-emerald-400">
               ${formattedTotalUsd} <span className="text-xs font-medium text-zinc-500">USD</span>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 tabular-nums text-[11px] text-zinc-500">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums text-[11px] text-zinc-500">
               <span>USDC {usdcBalance}</span>
               <span>EURC {eurcBalance}</span>
-              <span>PYUSD {pyusdBalance}</span>
             </div>
           </div>
 
@@ -848,7 +847,7 @@ const TasksPage = (): React.JSX.Element => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
                     <div className="text-[10px] font-medium text-zinc-500">USDC</div>
                     <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
@@ -867,15 +866,6 @@ const TasksPage = (): React.JSX.Element => {
                       ${eurcUsdValue} USD
                     </div>
                   </div>
-                  <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
-                    <div className="text-[10px] font-medium text-zinc-500">PYUSD</div>
-                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                      {pyusdBalance}
-                    </div>
-                    <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
-                      ${pyusdUsdValue} USD
-                    </div>
-                  </div>
                 </div>
 
                 <form
@@ -887,7 +877,7 @@ const TasksPage = (): React.JSX.Element => {
                       Deposit from Stellar Wallet
                     </span>
                     <div className="inline-flex rounded-lg border border-zinc-800 bg-[#0c111b] p-0.5 text-[11px]">
-                      {(["USDC", "EURC", "PYUSD"] as SupportedSettlementAsset[]).map((sym) => (
+                      {(["USDC", "EURC"] as SupportedSettlementAsset[]).map((sym) => (
                         <button
                           key={sym}
                           type="button"

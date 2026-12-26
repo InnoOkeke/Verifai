@@ -212,7 +212,7 @@ const HomePage = (): React.JSX.Element => {
             <StackItem
               icon={<Lock className="h-4 w-4 text-emerald-500" />}
               name="Trustless Work"
-              sub="USDC, EURC & PYUSD Escrows"
+              sub="USDC & EURC Escrows"
             />
             <StackItem
               icon={<Fingerprint className="h-4 w-4 text-sky-400" />}
