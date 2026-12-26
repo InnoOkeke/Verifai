@@ -21,7 +21,6 @@ import {
   FileText,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
-import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
 import {
   useApproveMilestone,
   useChangeMilestoneStatus,
@@ -1327,12 +1326,6 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
           </div>
         </div>
-
-        <StellarTreasuryPanel
-          userSmartAccountId={user.smartAccountId}
-          userStellarAddress={user.stellarAddress}
-          defaultAmount={task.bountyUsdc}
-        />
       </main>
     </div>
   );

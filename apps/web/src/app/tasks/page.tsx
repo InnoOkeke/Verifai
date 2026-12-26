@@ -37,6 +37,7 @@ import { getVerticalMeta } from "@/lib/verticals";
 
 type WorkerTab = "available" | "my_jobs";
 type BusinessTab = "all" | "open" | "needs_funding" | "in_review" | "completed";
+type AccountModalTab = "deposit" | "cctp" | "blend";
 
 const getNextActionBadge = (
   task: ReconciliationTask,
@@ -80,6 +81,7 @@ const TasksPage = (): React.JSX.Element => {
   const [copiedAddr, setCopiedAddr] = useState<boolean>(false);
   const [refreshingBal, setRefreshingBal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
+  const [accountModalTab, setAccountModalTab] = useState<AccountModalTab>("deposit");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState<boolean>(false);
@@ -704,40 +706,37 @@ const TasksPage = (): React.JSX.Element => {
           </div>
         )}
 
-        {isBusiness && (
-          <div className="pt-2">
-            <StellarTreasuryPanel
-              userSmartAccountId={user.smartAccountId}
-              userStellarAddress={user.stellarAddress}
-              defaultAmount="100"
-            />
-          </div>
-        )}
       </main>
 
       {showAccountModal && user.smartAccountId && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4"
-          onClick={() => setShowAccountModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 py-6 overflow-y-auto"
+          onClick={() => {
+            setShowAccountModal(false);
+            setAccountModalTab("deposit");
+          }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#0c111b] p-6 space-y-5 shadow-2xl"
+            className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#0c111b] p-6 space-y-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-zinc-50">
-                  {isBusiness ? "Fund Smart Account" : "Passkey Smart Account"}
+                  {isBusiness ? "Smart Account & Treasury" : "Passkey Smart Account"}
                 </h2>
                 <p className="mt-1 text-xs text-zinc-400">
                   {isBusiness
-                    ? "Send exact task budgets from your corporate treasury or exchange. No wallet extension needed."
-                    : "Payouts from approved work orders settle directly here with zero gas fees."}
+                    ? "Fund exact task budgets, bridge USDC via Circle CCTP, or earn Blend v2.1 yield on idle balances."
+                    : "Receive instant escrow payouts, bridge USDC via CCTP, or earn Blend v2.1 yield with 1-click Passkey."}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowAccountModal(false)}
+                onClick={() => {
+                  setShowAccountModal(false);
+                  setAccountModalTab("deposit");
+                }}
                 className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
                 aria-label="Close"
               >
@@ -745,106 +744,152 @@ const TasksPage = (): React.JSX.Element => {
               </button>
             </div>
 
-            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 flex items-center justify-between gap-4">
-              <div>
-                <div className="text-[11px] font-medium text-zinc-400">
-                  Total Combined Balance
-                </div>
-                <div className="mt-1 font-display text-2xl font-semibold tabular-nums text-emerald-400">
-                  ${formattedTotalUsd}{" "}
-                  <span className="text-xs font-medium text-zinc-500">USD</span>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="inline-block rounded-md border border-zinc-800 bg-[#0c111b] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
-                  Reflector SEP-40
-                </span>
-                <div className="mt-1 tabular-nums text-[11px] text-zinc-500">
-                  1 EURC = ${eurcUsdPrice.toFixed(4)}
-                </div>
-              </div>
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-zinc-800 bg-[#070a0f] p-1 text-xs">
+              {(
+                [
+                  { id: "deposit", label: "Direct Deposit" },
+                  { id: "cctp", label: "Bridge (CCTP)" },
+                  { id: "blend", label: "Yield (Blend)" },
+                ] as Array<{ id: AccountModalTab; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAccountModalTab(tab.id)}
+                  className={clsx("rounded-lg py-2 font-medium transition-colors", {
+                    "bg-zinc-100 text-zinc-950 font-semibold": accountModalTab === tab.id,
+                    "text-zinc-400 hover:text-zinc-100": accountModalTab !== tab.id,
+                  })}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
-                <div className="text-[10px] font-medium text-zinc-500">USDC</div>
-                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                  {usdcBalance}
+            {accountModalTab === "deposit" && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-[11px] font-medium text-zinc-400">
+                      Total Combined Balance
+                    </div>
+                    <div className="mt-1 font-display text-2xl font-semibold tabular-nums text-emerald-400">
+                      ${formattedTotalUsd}{" "}
+                      <span className="text-xs font-medium text-zinc-500">USD</span>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="inline-block rounded-md border border-zinc-800 bg-[#0c111b] px-2 py-0.5 text-[10px] font-medium text-zinc-400">
+                      Reflector SEP-40
+                    </span>
+                    <div className="mt-1 tabular-nums text-[11px] text-zinc-500">
+                      1 EURC = ${eurcUsdPrice.toFixed(4)}
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
-                  ${usdcUsdValue} USD
-                </div>
-              </div>
-              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
-                <div className="text-[10px] font-medium text-zinc-500">EURC</div>
-                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                  {eurcBalance}
-                </div>
-                <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
-                  ${eurcUsdValue} USD
-                </div>
-              </div>
-              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
-                <div className="text-[10px] font-medium text-zinc-500">PYUSD</div>
-                <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                  {pyusdBalance}
-                </div>
-                <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
-                  ${pyusdUsdValue} USD
-                </div>
-              </div>
-            </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-medium text-zinc-400">Stellar Soroban Address</span>
-                <span className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400 uppercase">
-                  {explorerNet}
-                </span>
-              </div>
-              <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3 font-mono text-xs text-zinc-200 break-all select-all">
-                {user.smartAccountId}
-              </div>
-            </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+                    <div className="text-[10px] font-medium text-zinc-500">USDC</div>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                      {usdcBalance}
+                    </div>
+                    <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
+                      ${usdcUsdValue} USD
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+                    <div className="text-[10px] font-medium text-zinc-500">EURC</div>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                      {eurcBalance}
+                    </div>
+                    <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
+                      ${eurcUsdValue} USD
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+                    <div className="text-[10px] font-medium text-zinc-500">PYUSD</div>
+                    <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                      {pyusdBalance}
+                    </div>
+                    <div className="mt-0.5 tabular-nums text-[11px] text-zinc-500">
+                      ${pyusdUsdValue} USD
+                    </div>
+                  </div>
+                </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleCopySmartAccount()}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors"
-              >
-                {copiedAddr ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" /> Address Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" /> Copy Address
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleRefreshBalances()}
-                disabled={refreshingBal}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-[#070a0f] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-zinc-700"
-              >
-                <RefreshCw className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })} />
-                Refresh
-              </button>
-            </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-medium text-zinc-400">Stellar Soroban Address</span>
+                    <span className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400 uppercase">
+                      {explorerNet}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3 font-mono text-xs text-zinc-200 break-all select-all">
+                    {user.smartAccountId}
+                  </div>
+                </div>
 
-            <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
-              <span>Zero trustlines required for Soroban Smart Accounts</span>
-              <a
-                href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-zinc-300 hover:text-zinc-100"
-              >
-                Explorer <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopySmartAccount()}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors"
+                  >
+                    {copiedAddr ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> Address Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" /> Copy Address
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshBalances()}
+                    disabled={refreshingBal}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-[#070a0f] px-3.5 py-2.5 text-xs font-medium text-zinc-200 hover:border-zinc-700"
+                  >
+                    <RefreshCw className={clsx("h-3.5 w-3.5", { "animate-spin": refreshingBal })} />
+                    Refresh
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
+                  <span>Zero trustlines required for Soroban Smart Accounts</span>
+                  <a
+                    href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-zinc-300 hover:text-zinc-100"
+                  >
+                    Explorer <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {accountModalTab === "cctp" && (
+              <StellarTreasuryPanel
+                embedded
+                mode="cctp"
+                userSmartAccountId={user.smartAccountId}
+                userStellarAddress={user.stellarAddress}
+                defaultAmount="100"
+              />
+            )}
+
+            {accountModalTab === "blend" && (
+              <StellarTreasuryPanel
+                embedded
+                mode="blend"
+                userSmartAccountId={user.smartAccountId}
+                userStellarAddress={user.stellarAddress}
+                defaultAmount="10"
+              />
+            )}
           </div>
         </div>
       )}

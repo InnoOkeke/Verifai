@@ -15,6 +15,8 @@ interface StellarTreasuryPanelProps {
   userSmartAccountId?: string | null;
   userStellarAddress: string | null;
   defaultAmount: string;
+  embedded?: boolean;
+  mode?: "cctp" | "blend";
 }
 
 interface IrisMessageEntry {
@@ -31,8 +33,11 @@ export const StellarTreasuryPanel = ({
   userSmartAccountId,
   userStellarAddress,
   defaultAmount,
+  embedded = false,
+  mode,
 }: StellarTreasuryPanelProps): React.JSX.Element => {
-  const [activeTab, setActiveTab] = useState<"cctp" | "blend">("cctp");
+  const [activeTab, setActiveTab] = useState<"cctp" | "blend">(mode ?? "cctp");
+  const currentTab = mode ?? activeTab;
   const [cctpConfig, setCctpConfig] = useState<CctpConfigResponse | null>(null);
   const [blendPool, setBlendPool] = useState<BlendPoolResponse | null>(null);
 
@@ -170,48 +175,54 @@ export const StellarTreasuryPanel = ({
   };
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-[#0c111b] p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-        <div>
-          <h3 className="font-display text-[15px] font-semibold text-zinc-100">
-            Stellar Treasury Rails (Cross-Chain Funding &amp; Yield)
-          </h3>
-          <p className="text-[13px] text-zinc-400 mt-0.5">
-            Bridge USDC from Ethereum/Base/Solana via Circle CCTP or deploy earned USDC into Blend v2.1.
-          </p>
-        </div>
+    <div
+      className={clsx("space-y-4", {
+        "rounded-xl border border-zinc-800 bg-[#0c111b] p-5": !embedded,
+      })}
+    >
+      {!embedded && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+          <div>
+            <h3 className="font-display text-[15px] font-semibold text-zinc-100">
+              Stellar Treasury Rails (Cross-Chain Funding &amp; Yield)
+            </h3>
+            <p className="text-[13px] text-zinc-400 mt-0.5">
+              Bridge USDC from Ethereum/Base/Solana via Circle CCTP or deploy idle USDC into Blend v2.1.
+            </p>
+          </div>
 
-        <div className="inline-flex rounded-lg border border-zinc-800 bg-[#070a0f] p-1 text-[13px] shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("cctp");
-              setError(null);
-              setSuccess(null);
-            }}
-            className={clsx("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium", {
-              "bg-emerald-500 text-zinc-950 font-semibold": activeTab === "cctp",
-              "text-zinc-400 hover:text-zinc-200": activeTab !== "cctp",
-            })}
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" /> Circle CCTP Bridge
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("blend");
-              setError(null);
-              setSuccess(null);
-            }}
-            className={clsx("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium", {
-              "bg-emerald-500 text-zinc-950 font-semibold": activeTab === "blend",
-              "text-zinc-400 hover:text-zinc-200": activeTab !== "blend",
-            })}
-          >
-            <TrendingUp className="h-3.5 w-3.5" /> Blend v2.1 Yield
-          </button>
+          <div className="inline-flex rounded-lg border border-zinc-800 bg-[#070a0f] p-1 text-[13px] shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("cctp");
+                setError(null);
+                setSuccess(null);
+              }}
+              className={clsx("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium", {
+                "bg-emerald-500 text-zinc-950 font-semibold": currentTab === "cctp",
+                "text-zinc-400 hover:text-zinc-200": currentTab !== "cctp",
+              })}
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" /> Circle CCTP Bridge
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("blend");
+                setError(null);
+                setSuccess(null);
+              }}
+              className={clsx("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium", {
+                "bg-emerald-500 text-zinc-950 font-semibold": currentTab === "blend",
+                "text-zinc-400 hover:text-zinc-200": currentTab !== "blend",
+              })}
+            >
+              <TrendingUp className="h-3.5 w-3.5" /> Blend v2.1 Yield
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
@@ -225,8 +236,12 @@ export const StellarTreasuryPanel = ({
         </div>
       )}
 
-      {activeTab === "cctp" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+      {currentTab === "cctp" && (
+        <div
+          className={clsx("grid grid-cols-1 gap-4 text-xs", {
+            "lg:grid-cols-2 gap-5": !embedded,
+          })}
+        >
           <div className="rounded-lg border border-zinc-800 bg-[#070a0f] p-4 space-y-2">
             <div className="font-semibold text-zinc-200">
               Stellar Domain {cctpConfig?.stellarDomain ?? 27} Official Contracts
@@ -319,8 +334,12 @@ export const StellarTreasuryPanel = ({
         </div>
       )}
 
-      {activeTab === "blend" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+      {currentTab === "blend" && (
+        <div
+          className={clsx("grid grid-cols-1 gap-4 text-xs", {
+            "lg:grid-cols-2 gap-5": !embedded,
+          })}
+        >
           <div className="rounded-lg border border-zinc-800 bg-[#070a0f] p-4 space-y-2">
             <div className="font-semibold text-zinc-200">Live Blend v2.1 Lending Pool</div>
             {blendPool ? (
