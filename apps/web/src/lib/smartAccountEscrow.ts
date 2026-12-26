@@ -33,15 +33,32 @@ const getNetworkContext = (): {
 
 const ensurePasskeyWalletReady = async (expectedContractId: string): Promise<void> => {
   const kit = getSmartAccountKit();
-  if (kit.contractId === expectedContractId) {
+  if (kit.contractId === expectedContractId && kit.credentialId) {
     return;
   }
+
+  // Try silent restore from IndexedDB session first (avoids an extra Passkey prompt)
+  try {
+    const restored = await kit.connectWallet({ prompt: false });
+    if (restored && restored.contractId === expectedContractId) {
+      return;
+    }
+  } catch {
+    // Fall through to interactive Passkey selection
+  }
+
+  // Prompt WebAuthn Passkey picker without contractId so SDK resolves credentialId via WebAuthn
   const connected = await kit.connectWallet({
-    contractId: expectedContractId,
     prompt: true,
+    fresh: true,
   });
-  if (!connected || connected.contractId !== expectedContractId) {
+  if (!connected || !connected.contractId) {
     throw new Error("Could not connect your Passkey Smart Account for signing");
+  }
+  if (connected.contractId !== expectedContractId) {
+    throw new Error(
+      `Selected Passkey (${connected.contractId.slice(0, 6)}...) does not match this account (${expectedContractId.slice(0, 6)}...). Please select the Passkey for this account.`
+    );
   }
 };
 
