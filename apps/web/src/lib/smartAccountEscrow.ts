@@ -375,3 +375,39 @@ export const supplyBlendWithPasskey = async (params: {
     smartAccountId: params.smartAccountId,
   });
 };
+
+export const withdrawBlendWithPasskey = async (params: {
+  poolId: string;
+  usdcReserveContract: string;
+  smartAccountId: string;
+  amountUsdc: number;
+}): Promise<{ hash: string }> => {
+  const userAddr = Address.fromString(params.smartAccountId);
+  const rawStroops = BigInt(Math.round(params.amountUsdc * 10_000_000));
+  const withdrawRequest = xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("address"),
+      val: Address.fromString(params.usdcReserveContract).toScVal(),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("amount"),
+      val: nativeToScVal(rawStroops, { type: "i128" }),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("request_type"),
+      val: nativeToScVal(1, { type: "u32" }),
+    }),
+  ]);
+
+  return invokeEscrowContractWithPasskey({
+    contractId: params.poolId,
+    method: "submit",
+    args: [
+      userAddr.toScVal(),
+      userAddr.toScVal(),
+      userAddr.toScVal(),
+      xdr.ScVal.scvVec([withdrawRequest]),
+    ],
+    smartAccountId: params.smartAccountId,
+  });
+};

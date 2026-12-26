@@ -20,6 +20,7 @@ import {
   ArrowDownLeft,
   ExternalLink,
   Clock,
+  Wallet,
 } from "lucide-react";
 import { VerifaiLogo } from "@/components/VerifaiLogo";
 import { StellarTreasuryPanel } from "@/components/StellarTreasuryPanel";
@@ -27,12 +28,15 @@ import { VerticalFilterMenu, VerticalIcon } from "@/components/VerticalFilterMen
 import { CreateWorkOrderModal } from "@/components/CreateWorkOrderModal";
 import {
   apiFetch,
+  type EscrowPlatformConfig,
   type OracleSnapshot,
   type ReconciliationTask,
   type SmartAccountBalancesResponse,
+  type SupportedSettlementAsset,
   type User,
 } from "@/lib/api";
 import { createPasskeySmartAccount } from "@/lib/smartAccount";
+import { depositAssetFromStellarWallet } from "@/lib/stellarWallet";
 import { getVerticalMeta } from "@/lib/verticals";
 
 type WorkerTab = "available" | "my_jobs";
@@ -77,11 +81,19 @@ const TasksPage = (): React.JSX.Element => {
   const [user, setUser] = useState<User | null>(null);
   const [tasks, setTasks] = useState<ReconciliationTask[]>([]);
   const [oracleRates, setOracleRates] = useState<OracleSnapshot | null>(null);
+  const [escrowConfig, setEscrowConfig] = useState<EscrowPlatformConfig | null>(null);
   const [balances, setBalances] = useState<SmartAccountBalancesResponse | null>(null);
   const [copiedAddr, setCopiedAddr] = useState<boolean>(false);
   const [refreshingBal, setRefreshingBal] = useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = useState<boolean>(false);
   const [accountModalTab, setAccountModalTab] = useState<AccountModalTab>("deposit");
+  const [depositAsset, setDepositAsset] = useState<SupportedSettlementAsset>("USDC");
+  const [depositAmount, setDepositAmount] = useState<string>("5");
+  const [depositBusy, setDepositBusy] = useState<boolean>(false);
+  const [depositError, setDepositError] = useState<string | null>(null);
+  const [depositSuccess, setDepositSuccess] = useState<{ message: string; txHash: string } | null>(
+    null
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState<boolean>(false);
@@ -105,6 +117,9 @@ const TasksPage = (): React.JSX.Element => {
       // Load slower on-chain Soroban RPC data non-blocking in the background
       void apiFetch<OracleSnapshot>("/v1/oracle/rates")
         .then(setOracleRates)
+        .catch(() => {});
+      void apiFetch<EscrowPlatformConfig>("/v1/config/escrow")
+        .then(setEscrowConfig)
         .catch(() => {});
       void apiFetch<SmartAccountBalancesResponse>("/v1/smart-account/balances")
         .then(setBalances)
@@ -158,6 +173,51 @@ const TasksPage = (): React.JSX.Element => {
       // Ignore refresh failure
     } finally {
       setRefreshingBal(false);
+    }
+  };
+
+  const handleDirectWalletDeposit = async (
+    e: React.FormEvent<HTMLFormElement>
+  ): Promise<void> => {
+    e.preventDefault();
+    if (!user?.smartAccountId) return;
+    const parsedAmount = Number(depositAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setDepositError("Enter a valid deposit amount greater than 0.");
+      return;
+    }
+
+    const assetMeta = escrowConfig?.assets[depositAsset];
+    const issuer =
+      assetMeta?.issuer ??
+      (depositAsset === "EURC"
+        ? "GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO"
+        : depositAsset === "PYUSD"
+          ? "GBT2KJDKUZYZTQPCSR57VZT5NJHI4H7FOB5LT5FPRWSR7I5B4FS3UU7G"
+          : "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
+
+    setDepositError(null);
+    setDepositSuccess(null);
+    setDepositBusy(true);
+    try {
+      const res = await depositAssetFromStellarWallet({
+        assetSymbol: depositAsset,
+        assetIssuer: issuer,
+        sacAddress: assetMeta?.sacAddress,
+        destinationSmartAccount: user.smartAccountId,
+        amount: parsedAmount,
+      });
+      setDepositSuccess({
+        message: `Deposited ${parsedAmount.toFixed(2)} ${depositAsset} into your Smart Account.`,
+        txHash: res.hash,
+      });
+      await handleRefreshBalances();
+    } catch (err) {
+      setDepositError(
+        err instanceof Error ? err.message : `Failed to deposit ${depositAsset} from wallet`
+      );
+    } finally {
+      setDepositBusy(false);
     }
   };
 
@@ -818,9 +878,83 @@ const TasksPage = (): React.JSX.Element => {
                   </div>
                 </div>
 
+                <form
+                  onSubmit={(e) => void handleDirectWalletDeposit(e)}
+                  className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-100">
+                      Deposit from Stellar Wallet
+                    </span>
+                    <div className="inline-flex rounded-lg border border-zinc-800 bg-[#0c111b] p-0.5 text-[11px]">
+                      {(["USDC", "EURC", "PYUSD"] as SupportedSettlementAsset[]).map((sym) => (
+                        <button
+                          key={sym}
+                          type="button"
+                          onClick={() => {
+                            setDepositAsset(sym);
+                            setDepositError(null);
+                          }}
+                          className={clsx("rounded-md px-2.5 py-1 font-medium transition-colors", {
+                            "bg-emerald-500 text-zinc-950 font-semibold": depositAsset === sym,
+                            "text-zinc-400 hover:text-zinc-200": depositAsset !== sym,
+                          })}
+                        >
+                          {sym}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {depositError && (
+                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-300">
+                      {depositError}
+                    </div>
+                  )}
+                  {depositSuccess && (
+                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-300 space-y-1">
+                      <div>{depositSuccess.message}</div>
+                      <a
+                        href={`https://stellar.expert/explorer/${explorerNet}/tx/${depositSuccess.txHash}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-200 hover:underline"
+                      >
+                        Stellar Expert ({depositSuccess.txHash.slice(0, 10)}...)
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      required
+                      min="0.1"
+                      step="0.01"
+                      value={depositAmount}
+                      onChange={(e) => setDepositAmount(e.target.value)}
+                      placeholder="Amount"
+                      className="w-28 h-10 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 text-xs font-mono tabular-nums text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={depositBusy}
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 transition-colors"
+                    >
+                      <Wallet className="h-3.5 w-3.5" />
+                      {depositBusy
+                        ? `Depositing ${depositAsset}...`
+                        : `Deposit ${depositAmount || "0"} ${depositAsset}`}
+                    </button>
+                  </div>
+                </form>
+
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-zinc-400">Stellar Soroban Address</span>
+                    <span className="font-medium text-zinc-400">
+                      Or Transfer Manually (Exchange / Air-Gapped Treasury)
+                    </span>
                     <span className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400 uppercase">
                       {explorerNet}
                     </span>
@@ -834,11 +968,11 @@ const TasksPage = (): React.JSX.Element => {
                   <button
                     type="button"
                     onClick={() => void handleCopySmartAccount()}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-[#070a0f] py-2.5 text-xs font-semibold text-zinc-100 hover:border-zinc-600 transition-colors"
                   >
                     {copiedAddr ? (
                       <>
-                        <Check className="h-3.5 w-3.5" /> Address Copied
+                        <Check className="h-3.5 w-3.5 text-emerald-400" /> Address Copied
                       </>
                     ) : (
                       <>
@@ -858,7 +992,18 @@ const TasksPage = (): React.JSX.Element => {
                 </div>
 
                 <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
-                  <span>Zero trustlines required for Soroban Smart Accounts</span>
+                  {explorerNet === "testnet" ? (
+                    <a
+                      href="https://faucet.circle.com/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    >
+                      Circle Testnet USDC / EURC Faucet <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    <span>Zero trustlines required for Soroban Smart Accounts</span>
+                  )}
                   <a
                     href={`https://stellar.expert/explorer/${explorerNet}/contract/${user.smartAccountId}`}
                     target="_blank"
@@ -877,7 +1022,8 @@ const TasksPage = (): React.JSX.Element => {
                 mode="cctp"
                 userSmartAccountId={user.smartAccountId}
                 userStellarAddress={user.stellarAddress}
-                defaultAmount="100"
+                defaultAmount="5"
+                onBalanceChanged={() => void handleRefreshBalances()}
               />
             )}
 
@@ -888,6 +1034,7 @@ const TasksPage = (): React.JSX.Element => {
                 userSmartAccountId={user.smartAccountId}
                 userStellarAddress={user.stellarAddress}
                 defaultAmount="10"
+                onBalanceChanged={() => void handleRefreshBalances()}
               />
             )}
           </div>

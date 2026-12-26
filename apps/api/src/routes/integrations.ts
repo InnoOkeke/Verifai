@@ -6,6 +6,7 @@ import {
   Address,
   Asset,
   Contract,
+  Keypair,
   Networks,
   TransactionBuilder,
   nativeToScVal,
@@ -39,11 +40,42 @@ const CCTP_CONFIG = {
     process.env.CCTP_FORWARDER ||
     "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
   supportedSourceDomains: [
-    { domain: 0, name: "Ethereum Sepolia" },
-    { domain: 6, name: "Base Sepolia" },
-    { domain: 3, name: "Arbitrum Sepolia" },
-    { domain: 2, name: "OP Sepolia" },
-    { domain: 5, name: "Solana Devnet" },
+    {
+      domain: 6,
+      name: "Base Sepolia",
+      chainId: 84532,
+      hexChainId: "0x14a34",
+      usdcContract: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      explorerBase: "https://sepolia.basescan.org",
+    },
+    {
+      domain: 0,
+      name: "Ethereum Sepolia",
+      chainId: 11155111,
+      hexChainId: "0xaa36a7",
+      usdcContract: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      explorerBase: "https://sepolia.etherscan.io",
+    },
+    {
+      domain: 3,
+      name: "Arbitrum Sepolia",
+      chainId: 421614,
+      hexChainId: "0x66eee",
+      usdcContract: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+      tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      explorerBase: "https://sepolia.arbiscan.io",
+    },
+    {
+      domain: 2,
+      name: "OP Sepolia",
+      chainId: 11155420,
+      hexChainId: "0xaa37dc",
+      usdcContract: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7",
+      tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      explorerBase: "https://sepolia-optimism.etherscan.io",
+    },
   ],
 };
 
@@ -68,20 +100,105 @@ const cctpReceiveSchema = z.object({
   attestationHex: z.string().min(10),
 });
 
+const cctpRelayReceiveSchema = z.object({
+  messageHex: z.string().min(10),
+  attestationHex: z.string().min(10),
+});
+
 const blendSupplySchema = z.object({
   signerAddress: z.string().regex(/^G[A-Z2-7]{55}$/),
   amountUsdc: z.coerce.number().positive().max(1_000_000),
 });
 
-function getSorobanRpc(): { server: rpc.Server; networkPassphrase: string } {
-  const rpcUrl =
+function getSorobanRpcUrl(): string {
+  return (
     process.env.STELLAR_RPC_URL ||
     (config.STELLAR_NETWORK === "mainnet"
       ? "https://mainnet.sorobanrpc.com"
-      : "https://soroban-testnet.stellar.org");
+      : "https://soroban-testnet.stellar.org")
+  );
+}
+
+function getSorobanRpc(): { server: rpc.Server; networkPassphrase: string; rpcUrl: string } {
+  const rpcUrl = getSorobanRpcUrl();
   const networkPassphrase =
     config.STELLAR_NETWORK === "mainnet" ? Networks.PUBLIC : Networks.TESTNET;
-  return { server: new rpc.Server(rpcUrl), networkPassphrase };
+  return { server: new rpc.Server(rpcUrl), networkPassphrase, rpcUrl };
+}
+
+async function pollSorobanTxRaw(rpcUrl: string, txHash: string): Promise<void> {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getTransaction",
+        params: { hash: txHash },
+      }),
+    });
+    if (res.ok) {
+      const json = (await res.json().catch(() => ({}))) as {
+        result?: { status?: string };
+      };
+      if (json.result?.status === "SUCCESS") return;
+      if (json.result?.status === "FAILED") {
+        throw new Error(`Soroban transaction failed on-chain (${txHash.slice(0, 10)}...)`);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error(`Timed out waiting for Soroban confirmation (${txHash.slice(0, 10)}...)`);
+}
+
+interface BlendMetrics {
+  totalSuppliedUsdc: number;
+  totalBorrowedUsdc: number;
+  utilizationPercent: number;
+  estimatedSupplyApyPercent: number;
+  bRate: number;
+}
+
+function computeBlendMetrics(reserveData: Record<string, unknown> | null): BlendMetrics {
+  const data = (reserveData?.data ?? {}) as Record<string, unknown>;
+  const cfg = (reserveData?.config ?? {}) as Record<string, unknown>;
+  const bSupply = Number(data.b_supply ?? 0);
+  const bRate = Number(data.b_rate ?? 1e12) / 1e12;
+  const dSupply = Number(data.d_supply ?? 0);
+  const dRate = Number(data.d_rate ?? 1e12) / 1e12;
+
+  const totalSuppliedUsdc = (bSupply * bRate) / 1e7;
+  const totalBorrowedUsdc = (dSupply * dRate) / 1e7;
+  const utilization = totalSuppliedUsdc > 0 ? Math.min(1, totalBorrowedUsdc / totalSuppliedUsdc) : 0;
+
+  // Blend v2 kinked interest rate model (7-decimal fixed point config parameters)
+  const targetUtil = Number(cfg.util ?? 7_000_000) / 1e7;
+  const rBase = Number(cfg.r_base ?? 5_000) / 1e7;
+  const rOne = Number(cfg.r_one ?? 300_000) / 1e7;
+  const rTwo = Number(cfg.r_two ?? 1_000_000) / 1e7;
+  const rThree = Number(cfg.r_three ?? 10_000_000) / 1e7;
+  const irMod = Math.max(0.1, Number(data.ir_mod ?? 10_000_000) / 1e7);
+
+  let borrowRate = rBase;
+  if (utilization <= targetUtil && targetUtil > 0) {
+    borrowRate = rBase + (utilization / targetUtil) * rOne;
+  } else if (utilization <= 0.95) {
+    borrowRate = rBase + rOne + ((utilization - targetUtil) / Math.max(0.01, 0.95 - targetUtil)) * rTwo;
+  } else {
+    borrowRate = rBase + rOne + rTwo + ((utilization - 0.95) / 0.05) * rThree;
+  }
+  borrowRate = Math.min(borrowRate * irMod, 1.5);
+  // 15% backstop take rate on Blend v2
+  const supplyApy = borrowRate * utilization * 0.85 * 100;
+
+  return {
+    totalSuppliedUsdc: Number(totalSuppliedUsdc.toFixed(2)),
+    totalBorrowedUsdc: Number(totalBorrowedUsdc.toFixed(2)),
+    utilizationPercent: Number((utilization * 100).toFixed(2)),
+    estimatedSupplyApyPercent: Number(supplyApy.toFixed(2)),
+    bRate,
+  };
 }
 
 interface SmartAccountBalancePayload {
@@ -348,6 +465,64 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  app.post("/v1/integrations/cctp/relay-receive", async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+    if (!config.RELAYER_SECRET_KEY) {
+      return reply.code(503).send({ error: "Verifai gasless relayer is not configured" });
+    }
+
+    const parsed = cctpRelayReceiveSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Valid messageHex and attestationHex are required" });
+    }
+
+    try {
+      const { server, networkPassphrase, rpcUrl } = getSorobanRpc();
+      const relayerKeypair = Keypair.fromSecret(config.RELAYER_SECRET_KEY);
+      const account = await server.getAccount(relayerKeypair.publicKey());
+      const contract = new Contract(CCTP_CONFIG.messageTransmitter);
+
+      const msgBytes = Buffer.from(parsed.data.messageHex.replace(/^0x/i, ""), "hex");
+      const attBytes = Buffer.from(parsed.data.attestationHex.replace(/^0x/i, ""), "hex");
+
+      const tx = new TransactionBuilder(account, {
+        fee: "100000",
+        networkPassphrase,
+      })
+        .addOperation(
+          contract.call(
+            "receive_message",
+            xdr.ScVal.scvBytes(msgBytes),
+            xdr.ScVal.scvBytes(attBytes)
+          )
+        )
+        .setTimeout(120)
+        .build();
+
+      const prepared = await server.prepareTransaction(tx);
+      prepared.sign(relayerKeypair);
+
+      const sendRes = await server.sendTransaction(prepared);
+      if (sendRes.status === "ERROR") {
+        return reply.code(400).send({
+          error: "Soroban CCTP receive_message rejected on-chain (already minted or invalid attestation)",
+        });
+      }
+
+      await pollSorobanTxRaw(rpcUrl, sendRes.hash);
+      return reply.send({
+        status: "SUCCESS",
+        hash: sendRes.hash,
+        contractId: CCTP_CONFIG.messageTransmitter,
+      });
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : "Failed to relay CCTP receive_message on Stellar",
+      });
+    }
+  });
+
   // === 4. Blend v2.1 Live Yield Pool ===
   app.get("/v1/integrations/blend/pool", async (_request, reply) => {
     if (blendPoolCache && blendPoolCache.expiresAt > Date.now()) {
@@ -380,18 +555,171 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       reserveData = null;
     }
 
+    const metrics = computeBlendMetrics(reserveData);
     const payload = {
       network: config.STELLAR_NETWORK,
       poolId: BLEND_CONFIG.poolId,
       usdcReserveContract: BLEND_CONFIG.usdcReserveContract,
       backstopId: BLEND_CONFIG.backstopId,
       reserve: reserveData,
+      metrics,
     };
     blendPoolCache = {
       expiresAt: Date.now() + BLEND_CACHE_TTL_MS,
       payload,
     };
     return reply.send(payload);
+  });
+
+  app.get("/v1/integrations/blend/position", async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+
+    const accountId = user.smartAccountId || user.stellarAddress;
+    if (!accountId) {
+      return reply.send({
+        accountId: null,
+        walletBlendUsdc: "0.00",
+        suppliedUsdc: "0.00",
+      });
+    }
+
+    const { server, networkPassphrase } = getSorobanRpc();
+    const pool = new Contract(BLEND_CONFIG.poolId);
+    const token = new Contract(BLEND_CONFIG.usdcReserveContract);
+    const userScVal = new Address(accountId).toScVal();
+
+    let walletBlendUsdc = 0;
+    let suppliedUsdc = 0;
+
+    await Promise.all([
+      (async () => {
+        try {
+          const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+            fee: "100",
+            networkPassphrase,
+          })
+            .addOperation(token.call("balance", userScVal))
+            .setTimeout(30)
+            .build();
+          const sim = await server.simulateTransaction(tx);
+          if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+            walletBlendUsdc = Number(BigInt(scValToNative(sim.result.retval))) / 1e7;
+          }
+        } catch {
+          walletBlendUsdc = 0;
+        }
+      })(),
+      (async () => {
+        try {
+          const [posSim, resSim] = await Promise.all([
+            server.simulateTransaction(
+              new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+                fee: "100",
+                networkPassphrase,
+              })
+                .addOperation(pool.call("get_positions", userScVal))
+                .setTimeout(30)
+                .build()
+            ),
+            server.simulateTransaction(
+              new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+                fee: "100",
+                networkPassphrase,
+              })
+                .addOperation(
+                  pool.call("get_reserve", new Address(BLEND_CONFIG.usdcReserveContract).toScVal())
+                )
+                .setTimeout(30)
+                .build()
+            ),
+          ]);
+
+          if (rpc.Api.isSimulationSuccess(posSim) && posSim.result?.retval) {
+            const pos = scValToNative(posSim.result.retval) as {
+              supply?: Record<string, bigint | number>;
+              collateral?: Record<string, bigint | number>;
+            };
+            let reserveIndex = 3;
+            let bRate = 1;
+            if (rpc.Api.isSimulationSuccess(resSim) && resSim.result?.retval) {
+              const r = scValToNative(resSim.result.retval) as {
+                config?: { index?: number };
+                data?: { b_rate?: bigint | number };
+              };
+              if (typeof r.config?.index === "number") reserveIndex = r.config.index;
+              if (r.data?.b_rate !== undefined) bRate = Number(r.data.b_rate) / 1e12;
+            }
+            const rawBToken =
+              Number(pos.supply?.[String(reserveIndex)] ?? 0) +
+              Number(pos.collateral?.[String(reserveIndex)] ?? 0);
+            suppliedUsdc = (rawBToken * bRate) / 1e7;
+          }
+        } catch {
+          suppliedUsdc = 0;
+        }
+      })(),
+    ]);
+
+    return reply.send({
+      accountId,
+      walletBlendUsdc: walletBlendUsdc.toFixed(2),
+      suppliedUsdc: suppliedUsdc.toFixed(2),
+    });
+  });
+
+  app.post("/v1/integrations/blend/faucet", async (request, reply) => {
+    const user = await requireAuth(request, reply);
+    if (!user) return;
+    if (config.STELLAR_NETWORK !== "testnet") {
+      return reply.code(400).send({ error: "Blend reserve faucet is only available on Testnet" });
+    }
+    const accountId = user.smartAccountId || user.stellarAddress;
+    if (!accountId) {
+      return reply.code(400).send({ error: "Activate your Passkey Smart Account first" });
+    }
+    if (!config.RELAYER_SECRET_KEY) {
+      return reply.code(503).send({ error: "Verifai gasless relayer is not configured" });
+    }
+
+    try {
+      const { server, networkPassphrase, rpcUrl } = getSorobanRpc();
+      const relayerKeypair = Keypair.fromSecret(config.RELAYER_SECRET_KEY);
+      const account = await server.getAccount(relayerKeypair.publicKey());
+      const token = new Contract(BLEND_CONFIG.usdcReserveContract);
+      const mintStroops = BigInt(100 * 10_000_000);
+
+      const tx = new TransactionBuilder(account, {
+        fee: "100000",
+        networkPassphrase,
+      })
+        .addOperation(
+          token.call(
+            "mint",
+            new Address(accountId).toScVal(),
+            nativeToScVal(mintStroops, { type: "i128" })
+          )
+        )
+        .setTimeout(120)
+        .build();
+
+      const prepared = await server.prepareTransaction(tx);
+      prepared.sign(relayerKeypair);
+      const sendRes = await server.sendTransaction(prepared);
+      if (sendRes.status === "ERROR") {
+        return reply.code(400).send({ error: "Blend Testnet USDC mint transaction failed" });
+      }
+      await pollSorobanTxRaw(rpcUrl, sendRes.hash);
+      return reply.send({
+        status: "SUCCESS",
+        hash: sendRes.hash,
+        amountUsdc: "100.00",
+      });
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : "Failed to mint Blend Testnet USDC",
+      });
+    }
   });
 
   app.post("/v1/integrations/blend/supply-xdr", async (request, reply) => {

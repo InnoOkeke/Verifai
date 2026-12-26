@@ -193,6 +193,16 @@ export interface ZkComplianceProof {
   attestationSignature: string;
 }
 
+export interface CctpSourceDomain {
+  domain: number;
+  name: string;
+  chainId: number;
+  hexChainId: string;
+  usdcContract: string;
+  tokenMessengerV2: string;
+  explorerBase: string;
+}
+
 export interface CctpConfigResponse {
   network: string;
   stellarDomain: number;
@@ -200,7 +210,15 @@ export interface CctpConfigResponse {
   tokenMessengerMinter: string;
   messageTransmitter: string;
   cctpForwarder: string;
-  supportedSourceDomains: Array<{ domain: number; name: string }>;
+  supportedSourceDomains: CctpSourceDomain[];
+}
+
+export interface BlendPoolMetrics {
+  totalSuppliedUsdc: number;
+  totalBorrowedUsdc: number;
+  utilizationPercent: number;
+  estimatedSupplyApyPercent: number;
+  bRate: number;
 }
 
 export interface BlendPoolResponse {
@@ -209,6 +227,13 @@ export interface BlendPoolResponse {
   usdcReserveContract: string;
   backstopId: string;
   reserve: Record<string, unknown> | null;
+  metrics?: BlendPoolMetrics;
+}
+
+export interface BlendPositionResponse {
+  accountId: string | null;
+  walletBlendUsdc: string;
+  suppliedUsdc: string;
 }
 
 export interface LineItem {

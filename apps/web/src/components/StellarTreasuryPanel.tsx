@@ -1,15 +1,29 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeftRight, TrendingUp, ExternalLink, CheckCircle2 } from "lucide-react";
+import {
+  ArrowLeftRight,
+  TrendingUp,
+  ExternalLink,
+  CheckCircle2,
+  RefreshCw,
+  Droplets,
+  Wallet,
+} from "lucide-react";
 import {
   apiFetch,
   type BlendPoolResponse,
+  type BlendPositionResponse,
   type CctpConfigResponse,
+  type CctpSourceDomain,
 } from "@/lib/api";
+import { executeEvmCctpBurnToStellar } from "@/lib/evmCctp";
+import {
+  supplyBlendWithPasskey,
+  withdrawBlendWithPasskey,
+} from "@/lib/smartAccountEscrow";
 import { signAndSubmitSorobanXdr } from "@/lib/stellarWallet";
-import { supplyBlendWithPasskey } from "@/lib/smartAccountEscrow";
 
 interface StellarTreasuryPanelProps {
   userSmartAccountId?: string | null;
@@ -17,6 +31,7 @@ interface StellarTreasuryPanelProps {
   defaultAmount: string;
   embedded?: boolean;
   mode?: "cctp" | "blend";
+  onBalanceChanged?: () => void;
 }
 
 interface IrisMessageEntry {
@@ -29,50 +44,190 @@ interface IrisResponse {
   messages?: IrisMessageEntry[];
 }
 
+const DEFAULT_SOURCE_DOMAINS: CctpSourceDomain[] = [
+  {
+    domain: 6,
+    name: "Base Sepolia",
+    chainId: 84532,
+    hexChainId: "0x14a34",
+    usdcContract: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+    explorerBase: "https://sepolia.basescan.org",
+  },
+  {
+    domain: 0,
+    name: "Ethereum Sepolia",
+    chainId: 11155111,
+    hexChainId: "0xaa36a7",
+    usdcContract: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+    explorerBase: "https://sepolia.etherscan.io",
+  },
+  {
+    domain: 3,
+    name: "Arbitrum Sepolia",
+    chainId: 421614,
+    hexChainId: "0x66eee",
+    usdcContract: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+    tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+    explorerBase: "https://sepolia.arbiscan.io",
+  },
+  {
+    domain: 2,
+    name: "OP Sepolia",
+    chainId: 11155420,
+    hexChainId: "0xaa37dc",
+    usdcContract: "0x5fd84259d66Cd46123540766Be93DFE6D43130D7",
+    tokenMessengerV2: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+    explorerBase: "https://sepolia-optimism.etherscan.io",
+  },
+];
+
 export const StellarTreasuryPanel = ({
   userSmartAccountId,
   userStellarAddress,
   defaultAmount,
   embedded = false,
   mode,
+  onBalanceChanged,
 }: StellarTreasuryPanelProps): React.JSX.Element => {
   const [activeTab, setActiveTab] = useState<"cctp" | "blend">(mode ?? "cctp");
   const currentTab = mode ?? activeTab;
+
   const [cctpConfig, setCctpConfig] = useState<CctpConfigResponse | null>(null);
   const [blendPool, setBlendPool] = useState<BlendPoolResponse | null>(null);
+  const [blendPosition, setBlendPosition] = useState<BlendPositionResponse | null>(null);
 
+  // CCTP state
   const [sourceDomain, setSourceDomain] = useState<number>(6);
+  const [bridgeAmount, setBridgeAmount] = useState<string>("5");
+  const [fastTransfer, setFastTransfer] = useState<boolean>(true);
   const [sourceTxHash, setSourceTxHash] = useState<string>("");
+  const [showManualHash, setShowManualHash] = useState<boolean>(false);
   const [attestationResult, setAttestationResult] = useState<IrisMessageEntry | null>(null);
-  const [supplyAmount, setSupplyAmount] = useState<string>(defaultAmount);
+  const [pollingAttestation, setPollingAttestation] = useState<boolean>(false);
 
-  const [busy, setBusy] = useState<boolean>(false);
+  // Blend state
+  const [blendAction, setBlendAction] = useState<"supply" | "withdraw">("supply");
+  const [blendAmount, setBlendAmount] = useState<string>(defaultAmount || "10");
+
+  // Shared status
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [lastStellarTx, setLastStellarTx] = useState<string | null>(null);
 
   const explorerNet =
     process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet" ? "public" : "testnet";
+  const isTestnet = explorerNet === "testnet";
+
+  const refreshBlendState = useCallback(async (): Promise<void> => {
+    const [poolRes, posRes] = await Promise.all([
+      apiFetch<BlendPoolResponse>("/v1/integrations/blend/pool").catch(() => null),
+      apiFetch<BlendPositionResponse>("/v1/integrations/blend/position").catch(() => null),
+    ]);
+    if (poolRes) setBlendPool(poolRes);
+    if (posRes) setBlendPosition(posRes);
+  }, []);
 
   useEffect(() => {
     void apiFetch<CctpConfigResponse>("/v1/integrations/cctp/config")
       .then(setCctpConfig)
       .catch(() => {});
-    void apiFetch<BlendPoolResponse>("/v1/integrations/blend/pool")
-      .then(setBlendPool)
-      .catch(() => {});
-  }, []);
+    void refreshBlendState();
+  }, [refreshBlendState]);
 
-  const handleFetchAttestation = async (
-    e: React.FormEvent<HTMLFormElement>
-  ): Promise<void> => {
+  const domains =
+    cctpConfig?.supportedSourceDomains && cctpConfig.supportedSourceDomains.length > 0
+      ? cctpConfig.supportedSourceDomains
+      : DEFAULT_SOURCE_DOMAINS;
+  const selectedChain = domains.find((d) => d.domain === sourceDomain) ?? domains[0];
+
+  const pollCircleAttestation = async (
+    domainId: number,
+    txHash: string
+  ): Promise<IrisMessageEntry | null> => {
+    setPollingAttestation(true);
+    try {
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        const data = await apiFetch<IrisResponse>(
+          `/v1/integrations/cctp/attestation?sourceDomain=${domainId}&txHash=${encodeURIComponent(
+            txHash
+          )}`
+        ).catch(() => null);
+        const first = data?.messages?.[0] ?? null;
+        if (first) {
+          setAttestationResult(first);
+          if (first.status === "complete" && first.attestation && first.message) {
+            return first;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+      }
+      return null;
+    } finally {
+      setPollingAttestation(false);
+    }
+  };
+
+  const handleBridgeFromEvm = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
-    if (!sourceTxHash.trim()) return;
+    const targetRecipient = userSmartAccountId || userStellarAddress;
+    if (!targetRecipient) {
+      setError("Activate your Passkey Smart Account before bridging USDC to Stellar.");
+      return;
+    }
+    const parsedAmount = Number(bridgeAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError("Enter a valid USDC amount to bridge.");
+      return;
+    }
+
     setError(null);
     setSuccess(null);
-    setBusy(true);
+    setLastStellarTx(null);
+    setAttestationResult(null);
+    setBusyLabel("Connecting EVM wallet...");
+
+    try {
+      const { burnTxHash } = await executeEvmCctpBurnToStellar({
+        sourceChain: selectedChain,
+        amountUsdc: parsedAmount,
+        stellarRecipient: targetRecipient,
+        fastTransfer,
+        onStatus: (msg) => setBusyLabel(msg),
+      });
+
+      setSourceTxHash(burnTxHash);
+      setBusyLabel("Waiting for Circle Iris attestation...");
+      const attested = await pollCircleAttestation(selectedChain.domain, burnTxHash);
+      if (attested?.attestation && attested?.message) {
+        setSuccess(
+          `Circle attestation complete for ${parsedAmount} USDC. Click Step 2 below to mint natively on Stellar (gasless).`
+        );
+      } else {
+        setSuccess(
+          `Burn confirmed on ${selectedChain.name} (${burnTxHash.slice(0, 10)}...). Circle Iris is still finalizing attestation; click Check Attestation in a moment.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "EVM CCTP burn failed");
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleFetchAttestation = async (): Promise<void> => {
+    if (!sourceTxHash.trim()) {
+      setError("Enter an EVM burn transaction hash (0x...) first.");
+      return;
+    }
+    setError(null);
+    setSuccess(null);
+    setBusyLabel("Checking Circle Iris...");
     try {
       const data = await apiFetch<IrisResponse>(
-        `/v1/integrations/cctp/attestation?sourceDomain=${sourceDomain}&txHash=${encodeURIComponent(
+        `/v1/integrations/cctp/attestation?sourceDomain=${selectedChain.domain}&txHash=${encodeURIComponent(
           sourceTxHash.trim()
         )}`
       );
@@ -83,81 +238,121 @@ export const StellarTreasuryPanel = ({
         return;
       }
       setAttestationResult(first);
-      setSuccess(`Circle Iris status: ${first.status ?? "found"}`);
+      setSuccess(
+        first.status === "complete"
+          ? "Circle Iris attestation is complete and ready to mint on Stellar."
+          : `Circle Iris status: ${first.status ?? "pending"}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to query Circle Iris");
     } finally {
-      setBusy(false);
+      setBusyLabel(null);
     }
   };
 
-  const handleClaimCctpOnStellar = async (): Promise<void> => {
-    if (!userStellarAddress) {
-      setError("Connect your Stellar wallet (Varial / MetaMask) to submit CCTP receive_message.");
-      return;
-    }
+  const handleMintOnStellarGasless = async (): Promise<void> => {
     if (!attestationResult?.message || !attestationResult?.attestation) {
-      setError("Attestation is not complete yet.");
+      setError("Circle attestation is not complete yet.");
       return;
     }
 
     setError(null);
     setSuccess(null);
-    setBusy(true);
+    setLastStellarTx(null);
+    setBusyLabel("Minting native USDC on Stellar (gasless)...");
+
     try {
-      const built = await apiFetch<{ unsignedTransaction: string }>(
-        "/v1/integrations/cctp/receive-xdr",
+      const res = await apiFetch<{ status: string; hash: string }>(
+        "/v1/integrations/cctp/relay-receive",
         {
           method: "POST",
           body: JSON.stringify({
-            signerAddress: userStellarAddress,
             messageHex: attestationResult.message,
             attestationHex: attestationResult.attestation,
           }),
         }
       );
-      const hash = await signAndSubmitSorobanXdr({
-        unsignedTransaction: built.unsignedTransaction,
-        address: userStellarAddress,
-      });
-      setSuccess(`Native USDC minted on Stellar via Circle CCTP (${hash.slice(0, 10)}...)`);
+      setLastStellarTx(res.hash);
+      setSuccess(`Native USDC minted directly into your Stellar Smart Account (${res.hash.slice(0, 10)}...)`);
+      onBalanceChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit CCTP mint on Stellar");
+      setError(err instanceof Error ? err.message : "Failed to mint USDC on Stellar");
     } finally {
-      setBusy(false);
+      setBusyLabel(null);
     }
   };
 
-  const handleSupplyToBlend = async (
-    e: React.FormEvent<HTMLFormElement>
-  ): Promise<void> => {
-    e.preventDefault();
-    if (!userSmartAccountId && !userStellarAddress) {
-      setError("Passkey Smart Account is required to supply to Blend v2.1.");
-      return;
-    }
+  const handleMintBlendTestnetUsdc = async (): Promise<void> => {
     setError(null);
     setSuccess(null);
-    setBusy(true);
+    setLastStellarTx(null);
+    setBusyLabel("Minting 100 Blend Testnet USDC (gasless)...");
+    try {
+      const res = await apiFetch<{ status: string; hash: string; amountUsdc: string }>(
+        "/v1/integrations/blend/faucet",
+        { method: "POST" }
+      );
+      setLastStellarTx(res.hash);
+      setSuccess("Minted 100.00 Blend Testnet USDC into your Smart Account.");
+      await refreshBlendState();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to mint Blend Testnet USDC");
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
+  const handleBlendSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    e.preventDefault();
+    if (!userSmartAccountId && !userStellarAddress) {
+      setError("Passkey Smart Account is required for Blend v2.1 yield.");
+      return;
+    }
+    const parsedAmount = Number(blendAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError("Enter a valid USDC amount.");
+      return;
+    }
+
+    setError(null);
+    setSuccess(null);
+    setLastStellarTx(null);
+    setBusyLabel(
+      blendAction === "supply"
+        ? "Confirm Passkey to supply USDC to Blend v2.1..."
+        : "Confirm Passkey to withdraw USDC from Blend v2.1..."
+    );
+
     try {
       if (userSmartAccountId && blendPool) {
-        const res = await supplyBlendWithPasskey({
-          poolId: blendPool.poolId,
-          usdcReserveContract: blendPool.usdcReserveContract,
-          smartAccountId: userSmartAccountId,
-          amountUsdc: Number(supplyAmount),
-        });
+        const res =
+          blendAction === "supply"
+            ? await supplyBlendWithPasskey({
+                poolId: blendPool.poolId,
+                usdcReserveContract: blendPool.usdcReserveContract,
+                smartAccountId: userSmartAccountId,
+                amountUsdc: parsedAmount,
+              })
+            : await withdrawBlendWithPasskey({
+                poolId: blendPool.poolId,
+                usdcReserveContract: blendPool.usdcReserveContract,
+                smartAccountId: userSmartAccountId,
+                amountUsdc: parsedAmount,
+              });
+        setLastStellarTx(res.hash);
         setSuccess(
-          `Supplied ${supplyAmount} USDC from your Smart Account to Blend v2.1 (${res.hash.slice(0, 10)}...)`
+          blendAction === "supply"
+            ? `Supplied ${parsedAmount.toFixed(2)} USDC into Blend v2.1 (${res.hash.slice(0, 10)}...)`
+            : `Withdrew ${parsedAmount.toFixed(2)} USDC from Blend v2.1 (${res.hash.slice(0, 10)}...)`
         );
-      } else if (userStellarAddress) {
+      } else if (userStellarAddress && blendAction === "supply") {
         const built = await apiFetch<{ unsignedTransaction: string }>(
           "/v1/integrations/blend/supply-xdr",
           {
             method: "POST",
             body: JSON.stringify({
               signerAddress: userStellarAddress,
-              amountUsdc: Number(supplyAmount),
+              amountUsdc: parsedAmount,
             }),
           }
         );
@@ -165,14 +360,24 @@ export const StellarTreasuryPanel = ({
           unsignedTransaction: built.unsignedTransaction,
           address: userStellarAddress,
         });
-        setSuccess(`Supplied ${supplyAmount} USDC to Blend v2.1 Pool (${hash.slice(0, 10)}...)`);
+        setLastStellarTx(hash);
+        setSuccess(`Supplied ${parsedAmount.toFixed(2)} USDC to Blend v2.1 (${hash.slice(0, 10)}...)`);
       }
+      await refreshBlendState();
+      onBalanceChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to supply USDC to Blend v2.1");
+      setError(err instanceof Error ? err.message : "Blend v2.1 transaction failed");
     } finally {
-      setBusy(false);
+      setBusyLabel(null);
     }
   };
+
+  const busy = busyLabel !== null || pollingAttestation;
+  const isAttestationReady = Boolean(
+    attestationResult?.status === "complete" &&
+      attestationResult?.attestation &&
+      attestationResult?.message
+  );
 
   return (
     <div
@@ -184,10 +389,10 @@ export const StellarTreasuryPanel = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
           <div>
             <h3 className="font-display text-[15px] font-semibold text-zinc-100">
-              Stellar Treasury Rails (Cross-Chain Funding &amp; Yield)
+              Stellar Treasury Rails
             </h3>
             <p className="text-[13px] text-zinc-400 mt-0.5">
-              Bridge USDC from Ethereum/Base/Solana via Circle CCTP or deploy idle USDC into Blend v2.1.
+              Bridge native USDC via Circle CCTP or earn Blend v2.1 yield on idle Smart Account balances.
             </p>
           </div>
 
@@ -230,172 +435,355 @@ export const StellarTreasuryPanel = ({
         </div>
       )}
       {success && (
-        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 inline-flex items-center gap-2 w-full">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{success}</span>
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 space-y-1.5">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{success}</span>
+          </div>
+          {lastStellarTx && (
+            <a
+              href={`https://stellar.expert/explorer/${explorerNet}/tx/${lastStellarTx}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-200 hover:underline pl-6"
+            >
+              View on Stellar Expert ({lastStellarTx.slice(0, 10)}...)
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
         </div>
       )}
 
       {currentTab === "cctp" && (
-        <div
-          className={clsx("grid grid-cols-1 gap-4 text-xs", {
-            "lg:grid-cols-2 gap-5": !embedded,
-          })}
-        >
-          <div className="rounded-lg border border-zinc-800 bg-[#070a0f] p-4 space-y-2">
-            <div className="font-semibold text-zinc-200">
-              Stellar Domain {cctpConfig?.stellarDomain ?? 27} Official Contracts
+        <div className="space-y-4 text-xs">
+          <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-zinc-100">
+                Bridge Native USDC to Stellar (Domain 27)
+              </span>
+              <span className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-emerald-400">
+                Circle CCTP v2
+              </span>
             </div>
-            {cctpConfig ? (
-              <div className="space-y-1.5 font-mono text-[11px] text-zinc-400">
-                <div className="flex justify-between gap-2">
-                  <span>CctpForwarder:</span>
-                  <a
-                    href={`https://stellar.expert/explorer/${explorerNet}/contract/${cctpConfig.cctpForwarder}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-emerald-400 hover:underline inline-flex items-center gap-1"
+
+            <form onSubmit={(e) => void handleBridgeFromEvm(e)} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Source Chain
+                  </label>
+                  <select
+                    value={sourceDomain}
+                    onChange={(e) => setSourceDomain(Number(e.target.value))}
+                    className="w-full h-10 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 text-xs text-zinc-100 focus:border-zinc-600 focus:outline-none"
                   >
-                    {cctpConfig.cctpForwarder.slice(0, 8)}...{cctpConfig.cctpForwarder.slice(-5)}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
+                    {domains.map((d) => (
+                      <option key={d.domain} value={d.domain}>
+                        {d.name} (Domain {d.domain})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="flex justify-between gap-2">
-                  <span>MessageTransmitter:</span>
-                  <a
-                    href={`https://stellar.expert/explorer/${explorerNet}/contract/${cctpConfig.messageTransmitter}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sky-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    {cctpConfig.messageTransmitter.slice(0, 8)}...{cctpConfig.messageTransmitter.slice(-5)}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span>TokenMessengerMinter:</span>
-                  <span className="text-zinc-300">
-                    {cctpConfig.tokenMessengerMinter.slice(0, 8)}...{cctpConfig.tokenMessengerMinter.slice(-5)}
-                  </span>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">
+                    Amount (USDC)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="0.1"
+                    step="0.01"
+                    value={bridgeAmount}
+                    onChange={(e) => setBridgeAmount(e.target.value)}
+                    className="w-full h-10 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 text-xs font-mono tabular-nums text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                  />
                 </div>
               </div>
-            ) : (
-              <p className="text-zinc-500">Loading CCTP contracts...</p>
-            )}
-          </div>
 
-          <form onSubmit={(e) => void handleFetchAttestation(e)} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <select
-                value={sourceDomain}
-                onChange={(e) => setSourceDomain(Number(e.target.value))}
-                className="rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs text-zinc-100"
-              >
-                {(cctpConfig?.supportedSourceDomains ?? [
-                  { domain: 6, name: "Base Sepolia" },
-                  { domain: 0, name: "Ethereum Sepolia" },
-                ]).map((d) => (
-                  <option key={d.domain} value={d.domain}>
-                    {d.name} (D{d.domain})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                required
-                value={sourceTxHash}
-                onChange={(e) => setSourceTxHash(e.target.value)}
-                placeholder="Source chain burn txHash (0x...)"
-                className="sm:col-span-2 rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-100"
-              />
-            </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-[#0c111b] px-3 py-2">
+                <span className="text-[11px] text-zinc-400">Transfer Speed</span>
+                <div className="inline-flex rounded-md border border-zinc-800 bg-[#070a0f] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setFastTransfer(true)}
+                    className={clsx("rounded px-2.5 py-1 font-medium", {
+                      "bg-zinc-100 text-zinc-950 font-semibold": fastTransfer,
+                      "text-zinc-400 hover:text-zinc-200": !fastTransfer,
+                    })}
+                  >
+                    Fast (~15s)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFastTransfer(false)}
+                    className={clsx("rounded px-2.5 py-1 font-medium", {
+                      "bg-zinc-100 text-zinc-950 font-semibold": !fastTransfer,
+                      "text-zinc-400 hover:text-zinc-200": fastTransfer,
+                    })}
+                  >
+                    Standard (0 fee)
+                  </button>
+                </div>
+              </div>
 
-            <div className="flex flex-wrap gap-2">
+              <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <span>Recipient Smart Account</span>
+                <span className="font-mono text-zinc-300">
+                  {userSmartAccountId
+                    ? `${userSmartAccountId.slice(0, 6)}...${userSmartAccountId.slice(-5)}`
+                    : "Not activated"}
+                </span>
+              </div>
+
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 disabled:opacity-50"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 transition-colors"
               >
-                {busy ? "Checking Circle Iris..." : "1. Fetch Circle Attestation"}
+                <Wallet className="h-3.5 w-3.5" />
+                {busyLabel ? busyLabel : `1. Burn ${bridgeAmount} USDC on ${selectedChain.name}`}
               </button>
+            </form>
+          </div>
 
-              {attestationResult?.attestation && (
+          <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-zinc-200">
+                2. Circle Attestation &amp; Gasless Stellar Mint
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowManualHash(!showManualHash)}
+                className="text-[11px] text-sky-400 hover:underline"
+              >
+                {showManualHash ? "Hide manual hash" : "Paste existing 0x txHash"}
+              </button>
+            </div>
+
+            {(showManualHash || sourceTxHash) && (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={sourceTxHash}
+                  onChange={(e) => setSourceTxHash(e.target.value)}
+                  placeholder="EVM burn transaction hash (0x...)"
+                  className="flex-1 h-9 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 text-[11px] font-mono text-zinc-100 focus:border-zinc-600 focus:outline-none"
+                />
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => void handleClaimCctpOnStellar()}
-                  className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                  disabled={busy || !sourceTxHash.trim()}
+                  onClick={() => void handleFetchAttestation()}
+                  className="rounded-lg border border-zinc-700 bg-[#0c111b] px-3 text-[11px] font-medium text-zinc-200 hover:border-zinc-600 disabled:opacity-50"
                 >
-                  2. Mint Native USDC on Stellar
+                  Check
                 </button>
+              </div>
+            )}
+
+            {attestationResult && (
+              <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-[#0c111b] px-3 py-2 text-[11px]">
+                <span className="text-zinc-400">Circle Iris Status</span>
+                <span
+                  className={clsx("font-mono font-semibold uppercase", {
+                    "text-emerald-400": isAttestationReady,
+                    "text-amber-400": !isAttestationReady,
+                  })}
+                >
+                  {attestationResult.status ?? "pending"}
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={busy || !isAttestationReady}
+              onClick={() => void handleMintOnStellarGasless()}
+              className={clsx(
+                "w-full rounded-xl py-2.5 text-xs font-semibold transition-colors disabled:opacity-50",
+                {
+                  "bg-sky-500 text-zinc-950 hover:bg-sky-400": isAttestationReady,
+                  "border border-zinc-800 bg-[#0c111b] text-zinc-500 cursor-not-allowed":
+                    !isAttestationReady,
+                }
               )}
-            </div>
-          </form>
+            >
+              {isAttestationReady
+                ? "2. Mint Native USDC to Smart Account (Gasless)"
+                : "2. Complete Burn Above to Unlock Gasless Mint"}
+            </button>
+
+            {cctpConfig && (
+              <div className="flex items-center justify-between pt-1 text-[10px] font-mono text-zinc-500">
+                <span>MessageTransmitter (Domain 27)</span>
+                <a
+                  href={`https://stellar.expert/explorer/${explorerNet}/contract/${cctpConfig.messageTransmitter}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+                >
+                  {cctpConfig.messageTransmitter.slice(0, 6)}...
+                  {cctpConfig.messageTransmitter.slice(-4)}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {currentTab === "blend" && (
-        <div
-          className={clsx("grid grid-cols-1 gap-4 text-xs", {
-            "lg:grid-cols-2 gap-5": !embedded,
-          })}
-        >
-          <div className="rounded-lg border border-zinc-800 bg-[#070a0f] p-4 space-y-2">
-            <div className="font-semibold text-zinc-200">Live Blend v2.1 Lending Pool</div>
-            {blendPool ? (
-              <div className="space-y-1.5 font-mono text-[11px] text-zinc-400">
-                <div className="flex justify-between gap-2">
-                  <span>Pool Contract:</span>
-                  <a
-                    href={`https://stellar.expert/explorer/${explorerNet}/contract/${blendPool.poolId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-emerald-400 hover:underline inline-flex items-center gap-1"
-                  >
-                    {blendPool.poolId.slice(0, 8)}...{blendPool.poolId.slice(-5)}
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span>USDC Reserve:</span>
-                  <span className="text-zinc-300">
-                    {blendPool.usdcReserveContract.slice(0, 8)}...{blendPool.usdcReserveContract.slice(-5)}
-                  </span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span>Live On-Chain Reserve:</span>
-                  <span className="text-emerald-400">
-                    {blendPool.reserve ? "Active (Verified via Soroban RPC)" : "Reachable"}
-                  </span>
-                </div>
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+              <div className="text-[10px] font-medium text-zinc-500">Est. Supply APY</div>
+              <div className="mt-1 font-display text-base font-semibold tabular-nums text-emerald-400">
+                {blendPool?.metrics
+                  ? `${blendPool.metrics.estimatedSupplyApyPercent.toFixed(2)}%`
+                  : "..."}
               </div>
-            ) : (
-              <p className="text-zinc-500">Loading live Blend v2.1 pool state...</p>
-            )}
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+              <div className="text-[10px] font-medium text-zinc-500">Pool Utilization</div>
+              <div className="mt-1 font-display text-base font-semibold tabular-nums text-zinc-100">
+                {blendPool?.metrics
+                  ? `${blendPool.metrics.utilizationPercent.toFixed(1)}%`
+                  : "..."}
+              </div>
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+              <div className="text-[10px] font-medium text-zinc-500">Your Supplied</div>
+              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-emerald-400">
+                ${blendPosition?.suppliedUsdc ?? "0.00"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
+              <div className="text-[10px] font-medium text-zinc-500">Blend Wallet</div>
+              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                ${blendPosition?.walletBlendUsdc ?? "0.00"}
+              </div>
+            </div>
           </div>
 
-          <form onSubmit={(e) => void handleSupplyToBlend(e)} className="space-y-3">
+          {isTestnet && Number(blendPosition?.walletBlendUsdc ?? "0") < 1 && (
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-[11px] text-sky-200 leading-relaxed">
+                Blend TestnetV2 uses its own Testnet USDC reserve token. Mint 100 free Blend Testnet
+                USDC gaslessly to test live Supply &amp; Withdraw with 1-Click Passkey.
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleMintBlendTestnetUsdc()}
+                className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-[11px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
+              >
+                <Droplets className="h-3.5 w-3.5" /> Get 100 Blend USDC
+              </button>
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => void handleBlendSubmit(e)}
+            className="rounded-xl border border-zinc-800 bg-[#070a0f] p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-zinc-800 bg-[#0c111b] p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setBlendAction("supply")}
+                  className={clsx("rounded-md px-3 py-1 font-medium", {
+                    "bg-zinc-100 text-zinc-950 font-semibold": blendAction === "supply",
+                    "text-zinc-400 hover:text-zinc-200": blendAction !== "supply",
+                  })}
+                >
+                  Supply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBlendAction("withdraw")}
+                  className={clsx("rounded-md px-3 py-1 font-medium", {
+                    "bg-zinc-100 text-zinc-950 font-semibold": blendAction === "withdraw",
+                    "text-zinc-400 hover:text-zinc-200": blendAction !== "withdraw",
+                  })}
+                >
+                  Withdraw
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void refreshBlendState()}
+                className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+              >
+                <RefreshCw className="h-3 w-3" /> Sync Position
+              </button>
+            </div>
+
             <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1">
-                Deposit Earned USDC into Blend v2.1 Pool
-              </label>
+              <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
+                <span>
+                  {blendAction === "supply"
+                    ? "Amount to Supply (USDC)"
+                    : "Amount to Withdraw (USDC)"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBlendAmount(
+                      blendAction === "supply"
+                        ? blendPosition?.walletBlendUsdc ?? "10"
+                        : blendPosition?.suppliedUsdc ?? "0"
+                    )
+                  }
+                  className="font-mono text-emerald-400 hover:underline"
+                >
+                  Max:{" "}
+                  {blendAction === "supply"
+                    ? blendPosition?.walletBlendUsdc ?? "0.00"
+                    : blendPosition?.suppliedUsdc ?? "0.00"}
+                </button>
+              </div>
               <input
                 type="number"
                 required
-                min="1"
+                min="0.01"
                 step="0.01"
-                value={supplyAmount}
-                onChange={(e) => setSupplyAmount(e.target.value)}
-                className="w-full rounded-lg border border-zinc-800 bg-[#070a0f] px-3 py-2 text-xs font-mono text-zinc-100"
+                value={blendAmount}
+                onChange={(e) => setBlendAmount(e.target.value)}
+                className="w-full h-10 rounded-lg border border-zinc-800 bg-[#0c111b] px-3 text-xs font-mono tabular-nums text-zinc-100 focus:border-zinc-600 focus:outline-none"
               />
             </div>
+
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 transition-colors"
             >
-              {busy ? "Building Blend Tx..." : "Supply USDC to Blend v2.1"}
+              {busyLabel
+                ? busyLabel
+                : blendAction === "supply"
+                  ? `Supply ${blendAmount} USDC to Blend v2.1 (1-Click Passkey)`
+                  : `Withdraw ${blendAmount} USDC from Blend v2.1 (1-Click Passkey)`}
             </button>
+
+            {blendPool && (
+              <div className="flex items-center justify-between pt-1 text-[10px] font-mono text-zinc-500">
+                <span>
+                  Pool Liquidity: $
+                  {blendPool.metrics
+                    ? blendPool.metrics.totalSuppliedUsdc.toLocaleString()
+                    : "..."}
+                </span>
+                <a
+                  href={`https://stellar.expert/explorer/${explorerNet}/contract/${blendPool.poolId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"
+                >
+                  Blend v2.1 Pool <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            )}
           </form>
         </div>
       )}
