@@ -9,9 +9,10 @@
 
   <p>
     <a href="https://verifai-task.vercel.app"><strong>Live Production App</strong></a> &middot;
+    <a href="#7-verified-live-on-chain-testnet-proof"><strong>Live On-Chain Proof</strong></a> &middot;
     <a href="https://verifai-task.vercel.app/api/health"><strong>Live API Health</strong></a> &middot;
-    <a href="#judge-quick-start-live-app"><strong>Judge Walkthrough</strong></a> &middot;
-    <a href="#run-locally"><strong>Run Locally</strong></a>
+    <a href="#8-judge-quick-start-live-app"><strong>Judge Walkthrough</strong></a> &middot;
+    <a href="#9-run-locally"><strong>Run Locally</strong></a>
   </p>
 </div>
 
@@ -176,7 +177,45 @@ Verifai is built with zero-trust backend enforcement so sensitive client files (
 
 ---
 
-## 7. Judge Quick Start (Live App)
+## 7. Verified Live On-Chain Testnet Proof
+
+Every stage of the Verifai lifecycle below was executed live on **Stellar Testnet** through [verifai-task.vercel.app](https://verifai-task.vercel.app) using **1-Click Passkey Smart Accounts** (zero browser wallet extensions, zero XLM gas paid by Business or Worker) and real **Trustless Work** Soroban single-release escrow contracts.
+
+### On-Chain Entities
+| Entity | Role | Stellar Testnet Address / Explorer Link |
+| :--- | :--- | :--- |
+| **Business Smart Account** | Approver & Release Signer (WebAuthn Passkey) | [`CCTMJ5...ABB5`](https://stellar.expert/explorer/testnet/contract/CCTMJ5QNELLTB3BV2UL3YJBXX4FSELAAE22MTA6TY7ELB3V6CEX3ABB5) ([Deploy Tx](https://stellar.expert/explorer/testnet/tx/1563685983d9039ce1fe35b169a1b03b565a4f2595cf89642b82787e6f83f567)) |
+| **Worker Smart Account** | Service Provider & Payout Receiver (WebAuthn Passkey) | [`CA4QIN...KEOC`](https://stellar.expert/explorer/testnet/contract/CA4QIN37AZ7EZIV6AHW3P37F6HLL4OEYIFRUBUBMEJL5JWGVQHPZKEOC) ([Deploy Tx](https://stellar.expert/explorer/testnet/tx/f8fef1c9dacb6eb5e1319f95cecd839533bd5b8273a5e7112ba7d85436237435)) |
+| **Trustless Work Escrow** | Single-Release `USDC` Escrow (`verifai-91cc2fcf-my41z3df`) | [`CATU7O...GMZJ`](https://stellar.expert/explorer/testnet/contract/CATU7O3Y6245ENWJCOVUXVLOJK4CR4GBLLKS5XNETRHROGKRON7PGMZJ) |
+| **Verifai Gasless Relayer** | Fee Sponsor (`XLM` gas sponsorship) | [`GAGVHC...KKRE`](https://stellar.expert/explorer/testnet/account/GAGVHCV6OKITNZ3BGW4IZSFDGJS3OH4CN4MLLJ7XIDUK57L7KCT3KKRE) |
+| **Platform & x402 Receiver** | Platform Fee (`2.5%`) & `x402` Audit Fee Receiver | [`GB4HZF...OMIW`](https://stellar.expert/explorer/testnet/account/GB4HZFRNHXFNOGCT7HJMQD4THJBS2DYT54UOAJR2FYXLJJFMU77AOMIW) |
+
+### End-to-End Settlement Transaction Log
+Work Order: **`Q4 Commercial Insurance Claims & Multi-Currency Payout Audit`** (`2.00 USDC`, 2 AES-256-GCM encrypted source files, live Reflector SEP-40 `EUR` FX normalization).
+
+| Step | On-Chain Action | Signer | Verified Stellar Expert Transaction |
+| :--- | :--- | :--- | :--- |
+| **1. Deploy Escrow** | `tw_new_single_release_escrow` (Trustless Work Deployer) | Verifai Relayer (gasless) | [`74709315...9dbe6f`](https://stellar.expert/explorer/testnet/tx/747093152a08f1a71b3148d41f2fc13ee0e7fc4374a5fa5c73c277f13b9dbe6f) |
+| **2. Lock Funds (`2.00 USDC`)** | `fund_escrow` (`USDC` SAC nested transfer) | Business Passkey (`C...`) | [`1b8eaa69...bd8cb8`](https://stellar.expert/explorer/testnet/tx/1b8eaa69b85000c761acbf8def0e3b7132f1919396b3eba161c16cd93abd8cb8) |
+| **3. `x402` Audit Payment (`0.10 USDC`)** | `transfer` on Testnet `USDC` SAC (`HTTP 402` challenge) | Worker Passkey (`C...`) | [`07fa1eda...7e6f105`](https://stellar.expert/explorer/testnet/tx/07fa1eda81337ca2554b5a05219f20c0edc5b678474ef7a890c9c6e957e6f105) |
+| **4. Anchor Audit Evidence** | `change_milestone_status` (`sha256:bdd2d0dc...`) | Worker Passkey (`C...`) | [`6a768c46...8527cc`](https://stellar.expert/explorer/testnet/tx/6a768c462dcad956cf50744b9b5b2858b114d5a818c02b2276e9f5aeac8527cc) |
+| **5. Approve Deliverable** | `approve_milestone` (Milestone `#0`) | Business Passkey (`C...`) | [`ca2308f6...8852ec`](https://stellar.expert/explorer/testnet/tx/ca2308f6d40e282c1d81a39ca810caf82c55964043ed0864e3ad7e208b8852ec) |
+| **6. Release Funds & Auto-Purge** | `release_funds` -> Worker paid `+1.9440 USDC`, vault purged | Business Passkey (`C...`) | [`817537d1...2014a2`](https://stellar.expert/explorer/testnet/tx/817537d1e15e6c70be21d487c4d62f1461a7f76e41e3d3d8d34e679cad2014a2) |
+
+### Verified Settlement & Privacy Proof
+- **Exact On-Chain Balance Reconciliation:**
+  - Escrow (`CATU7O...GMZJ`): `0.0000` -> `2.0000` -> **`0.0000 USDC`** (fully settled)
+  - Business (`CCTMJ5...ABB5`): `5.0000` -> **`3.0000 USDC`** (`-2.0000 USDC` locked & released)
+  - Worker (`CA4QIN...KEOC`): `5.0000` -> `4.9000` (`-0.1000` `x402`) -> **`6.8440 USDC`** (`+1.9440 USDC` net after `2.5%` platform fee and `0.3%` Trustless Work protocol fee)
+- **Verified AI Audit Report Fingerprint (`SHA-256`):** `bdd2d0dcd73517368fc292cf0d7ac18433f45bc307bacf108b576272cdb4e272`
+- **Post-Settlement Data Destruction (`2026-12-26T07:17:07Z`, 2s after release):**
+  - `q4_commercial_claims_packet.csv` (`SHA-256: c7c1fef679d47811968cdc02f876690e79e308d6b8ca336c61235d144da01979`) -> **Permanently deleted from Private Blob (`410 Gone`)**
+  - `approved_policy_payout_ledger.csv` (`SHA-256: 20a6547ff90d9635b0a8eaa11d88923073d41c354278de247b91c950a721b32b`) -> **Permanently deleted from Private Blob (`410 Gone`)**
+  - Raw client line-item arrays (`invoice_data`, `ledger_data`) in PostgreSQL wiped to `0` rows.
+
+---
+
+## 8. Judge Quick Start (Live App)
 
 Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minutes with zero local setup:
 
@@ -199,7 +238,7 @@ Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minute
 
 ---
 
-## 8. Run Locally
+## 9. Run Locally
 
 ### Prerequisites
 - **Node.js** `20+` (Node `22` recommended)
@@ -265,7 +304,7 @@ curl http://localhost:4200/v1/integrations/blend/pool
 
 ---
 
-## 9. Repository Structure
+## 10. Repository Structure
 
 ```text
 verifai/
@@ -301,6 +340,6 @@ verifai/
 
 ---
 
-## 10. License
+## 11. License
 
 MIT License. Built for **Stellar Hacks: Full Orbit**.
