@@ -79,6 +79,54 @@ const pollSorobanTransaction = async (
   throw new Error(`Timed out waiting for Soroban confirmation (${txHash.slice(0, 10)}...)`);
 };
 
+interface SmartAccountContextRule {
+  id: number;
+  context_type: {
+    tag: string;
+    values?: unknown;
+  };
+}
+
+const resolveContextRuleIdsForAuthEntry = (
+  entry: xdr.SorobanAuthorizationEntry,
+  rules: readonly SmartAccountContextRule[]
+): number[] => {
+  const defaultRule = rules.find((rule) => rule.context_type.tag === "Default");
+  const contextRuleIds: number[] = [];
+
+  const walkInvocation = (invocation: xdr.SorobanAuthorizedInvocation): void => {
+    const fn = invocation.function();
+    let matchedRule: SmartAccountContextRule | undefined;
+
+    if (fn.switch().name === "sorobanAuthorizedFunctionTypeContractFn") {
+      const targetContract = Address.fromScAddress(
+        fn.contractFn().contractAddress()
+      ).toString();
+      matchedRule = rules.find(
+        (rule) =>
+          rule.context_type.tag === "CallContract" &&
+          Array.isArray(rule.context_type.values) &&
+          rule.context_type.values[0] === targetContract
+      );
+    }
+
+    const chosen = matchedRule ?? defaultRule;
+    if (!chosen) {
+      throw new Error(
+        "No matching Smart Account context rule found to authorize this Soroban contract call"
+      );
+    }
+    contextRuleIds.push(chosen.id);
+
+    for (const sub of invocation.subInvocations()) {
+      walkInvocation(sub);
+    }
+  };
+
+  walkInvocation(entry.rootInvocation());
+  return contextRuleIds;
+};
+
 const invokeEscrowContractWithPasskey = async (params: {
   contractId: string;
   method: string;
@@ -118,11 +166,25 @@ const invokeEscrowContractWithPasskey = async (params: {
   }
 
   const rawAuthEntries = sim.result?.auth ?? [];
+  const rules = await kit.rules.list();
   const signedAuthXdrs: string[] = [];
 
   for (const entry of rawAuthEntries) {
     const entryBase64 = entry.toXDR("base64");
-    const signedBase64 = await kit.signAuthEntry(entryBase64);
+    const creds = entry.credentials();
+    const isThisSmartAccount =
+      creds.switch().name === "sorobanCredentialsAddress" &&
+      Address.fromScAddress(creds.address().address()).toString() === params.smartAccountId;
+
+    if (!isThisSmartAccount) {
+      signedAuthXdrs.push(entryBase64);
+      continue;
+    }
+
+    const contextRuleIds = resolveContextRuleIdsForAuthEntry(entry, rules);
+    const signedBase64 = await kit.signAuthEntry(entryBase64, {
+      contextRuleIds,
+    });
     signedAuthXdrs.push(signedBase64);
   }
 
