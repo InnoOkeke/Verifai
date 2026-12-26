@@ -451,6 +451,7 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       .addOperation(
         contract.call(
           "receive_message",
+          new Address(parsed.data.signerAddress).toScVal(),
           xdr.ScVal.scvBytes(msgBytes),
           xdr.ScVal.scvBytes(attBytes)
         )
@@ -493,6 +494,7 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
         .addOperation(
           contract.call(
             "receive_message",
+            new Address(relayerKeypair.publicKey()).toScVal(),
             xdr.ScVal.scvBytes(msgBytes),
             xdr.ScVal.scvBytes(attBytes)
           )
