@@ -328,7 +328,7 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     return reply.send(snapshot);
   });
 
-  // === 2. Noir Zero-Knowledge Compliance Proof ===
+  // === 2. Cryptographic Compliance Attestation (Salted SHA-256 Commitment + HMAC) ===
   app.post("/v1/tasks/:id/zk-proof", async (request, reply) => {
     const user = await requireAuth(request, reply);
     if (!user) return;
@@ -344,12 +344,12 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     if (user.defaultRole !== "worker" || task.workerId !== user.id) {
       return reply
         .code(403)
-        .send({ error: "Only the assigned Worker can mint a Noir ZK compliance proof" });
+        .send({ error: "Only the assigned Worker can seal a compliance attestation" });
     }
     if (!task.reportHash) {
       return reply
         .code(400)
-        .send({ error: "Generate the x402 AI Audit Report before minting a ZK compliance proof" });
+        .send({ error: "Generate the x402 AI Audit Report before sealing a compliance attestation" });
     }
 
     try {
@@ -371,7 +371,7 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       return reply.send({ task: updated, zkProof });
     } catch (err) {
       return reply.code(400).send({
-        error: err instanceof Error ? err.message : "ZK compliance proof generation failed",
+        error: err instanceof Error ? err.message : "Compliance attestation failed",
       });
     }
   });
@@ -388,7 +388,7 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       .limit(1);
 
     if (!task || !task.zkProof) {
-      return reply.code(404).send({ error: "No ZK compliance proof found for this task" });
+      return reply.code(404).send({ error: "No compliance attestation found for this task" });
     }
     if (task.creatorId !== user.id && task.workerId !== user.id) {
       return reply.code(403).send({ error: "Forbidden" });

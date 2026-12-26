@@ -221,8 +221,8 @@ const HomePage = (): React.JSX.Element => {
             />
             <StackItem
               icon={<ShieldCheck className="h-4 w-4 text-emerald-400" />}
-              name="Noir ZK + x402"
-              sub="Private Proofs & Micro-Audits"
+              name="x402 + Attestations"
+              sub="Micro-Audits & Salted Proofs"
             />
             <StackItem
               icon={<Wallet className="h-4 w-4 text-amber-400" />}

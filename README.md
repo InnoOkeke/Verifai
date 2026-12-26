@@ -4,7 +4,7 @@
   <p><strong>AI-Powered Specialist Work Backed by Trustless Stellar Escrow</strong></p>
   <p>
     Enabling ordinary operators to execute high-value specialist operations using vertical AI Copilots,
-    protected by Passkey Soroban Smart Accounts, Noir zero-knowledge compliance proofs, and programmable Trustless Work escrow.
+    protected by Passkey Soroban Smart Accounts, salted compliance attestations, and programmable Trustless Work escrow.
   </p>
 
   <p>
@@ -54,7 +54,7 @@ Purpose-built operational SOPs, verification rubrics, and conditional escrow acr
 
 ## 3. Stellar '26 Stack Integration
 
-Verifai was engineered for **Stellar Hacks: Full Orbit**, integrating live Soroban smart contracts and ecosystem primitives on Stellar Testnet with zero mocks or fallbacks:
+Verifai was engineered for **Stellar Hacks: Full Orbit**, integrating live Soroban smart contracts and ecosystem primitives on Stellar Testnet using real RPC calls and verified Testnet transactions:
 
 | Primitive | How Verifai Uses It | Live Testnet Endpoint / Contract |
 | :--- | :--- | :--- |
@@ -62,7 +62,7 @@ Verifai was engineered for **Stellar Hacks: Full Orbit**, integrating live Sorob
 | **Stellar Smart Account Kit + OpenZeppelin v0.8** | 1-click WebAuthn Passkey onboarding deploying gasless Soroban Smart Accounts (`C...`) for both Businesses and Workers. Signs Soroban `SorobanAuthorizationEntry` calls directly via `kit.signAuthEntry`. | WASM Hash: `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`<br/>WebAuthn Verifier: `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
 | **Self-Hosted Gasless Soroban Relayer** | Dedicated backend relayer (`POST /v1/relayer`) with serialized transaction queuing, automatic Testnet Friendbot recovery, and 100% XLM fee sponsorship for Passkey deployments and escrow actions. | Sponsor: `GAGVHCV6OKITNZ3BGW4IZSFDGJS3OH4CN4MLLJ7XIDUK57L7KCT3KKRE` |
 | **HTTP `402` (`x402`) Micro-Payments** | Gates verified AI audit report generation behind an HTTP `402 Payment Required` challenge settled via 1-click Passkey Soroban USDC SAC transfer (`0.10 USDC`) verified on-chain. | USDC SAC: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
-| **Noir Zero-Knowledge Compliance Proofs** | Proves 100% checklist completion, zero unresolved high-severity discrepancies, and report hash binding without leaking client files on-chain. Anchored as `zk-noir:<commitment>` in escrow evidence. | Circuit: [`circuits/compliance_proof/src/main.nr`](circuits/compliance_proof/src/main.nr) |
+| **Cryptographic Compliance Attestations** | Enforces 100% checklist completion (bitmask check) and zero unresolved discrepancies, sealing a salted `SHA-256` hiding commitment + `HMAC-SHA256` integrity attestation (`attest:<commitment>`) so raw client files never touch the chain. | Module: [`apps/api/src/lib/zkCompliance.ts`](apps/api/src/lib/zkCompliance.ts) |
 | **Reflector SEP-40 Price Oracles** | Live Soroban RPC simulations fetching on-chain FX (`EUR`, `GBP`, `CAD`, `BRL`) and crypto (`USDC`, `XLM`) prices to normalize multi-currency discrepancies and compute each Smart Account's combined live **USD balance** (`USDC + EURC`). | FX Oracle: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`<br/>Crypto Oracle: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
 | **Circle CCTP v2 (Stellar Domain 27)** | End-to-end native USDC bridge from Base, Ethereum, Arbitrum, and OP Sepolia: burns USDC via `TokenMessengerV2.depositForBurn`, auto-polls Circle Iris attestations, and mints natively into the user's Stellar Smart Account gaslessly via Verifai's Relayer. | TokenMessengerV2 (EVM): `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`<br/>MessageTransmitter (Stellar): `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` |
 | **Blend v2.1 Yield Pool** | Reads live on-chain utilization, Supply APY (`get_reserve`), and user supplied positions (`get_positions`), letting Business and Worker Smart Accounts **Supply** and **Withdraw** idle balances with 1-click Passkey (`submit`). Uses native `XLM` on Testnet (see note below) and Circle `USDC`/`EURC` on Mainnet. | Pool: `CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF` |
@@ -89,7 +89,7 @@ flowchart LR
         AUTH["Passkey Session & RBAC Guard"]
         RECON["Deterministic Parser (PDF / Excel / CSV)"]
         VAULT["AES-256-GCM Vault & Auto-Purge"]
-        COPILOT["Vertical AI Copilot + x402 Gate + Noir ZK"]
+        COPILOT["Vertical AI Copilot + x402 Gate + Attestations"]
         RELAY["Gasless Soroban Relayer (/v1/relayer)"]
     end
 
@@ -144,8 +144,8 @@ sequenceDiagram
     B->>API: 3. Deploy Escrow (1-Click, gasless via Relayer)
     API->>TW: Deploy single-release escrow (roles = Business C... & Worker C...)
     B->>TW: 4. Lock USDC/EURC (1-Click Passkey -> Relayer submits)
-    W->>API: 5. Audit with AI Copilot, pay x402 (Passkey), mint Noir ZK Proof
-    W->>TW: 6. Submit Milestone Proof (zk-noir:<commitment>) via Passkey
+    W->>API: 5. Audit with AI Copilot, pay x402 (Passkey), seal Compliance Attestation
+    W->>TW: 6. Submit Milestone Proof (attest:<commitment> or sha256:<reportHash>) via Passkey
     B->>TW: 7. Approve Deliverable & Release Funds via Passkey (~5s payout to Worker C...)
     API->>V: 8. Auto-Purge all encrypted blobs & wipe raw client rows
 ```
@@ -156,9 +156,9 @@ sequenceDiagram
 | **2. Claimed** | `claimed` | Worker | Exclusive single-worker lock. Raw files & AI Copilot unlock strictly for the assigned Worker. |
 | **3. Escrow Deployed** | `escrow_deployed` | Business + Relayer | Verifai Relayer pays XLM gas to deploy Trustless Work single-release Soroban escrow with Business & Worker `C...` Smart Accounts in `roles`. |
 | **4. Funds Locked** | `escrow_funded` | Business | Business signs `fund_escrow` with 1-Click Passkey; `USDC`/`EURC` locks in the Soroban contract. |
-| **5. Proof Submitted** | `in_review` | Worker | Worker resolves discrepancies, completes criteria, passes HTTP `402` USDC verification, mints Noir ZK proof, and anchors `zk-noir:<commitment>` via `change_milestone_status`. |
+| **5. Proof Submitted** | `in_review` | Worker | Worker resolves discrepancies, completes criteria, passes HTTP `402` USDC verification, seals the compliance attestation, and anchors the proof hash via `change_milestone_status`. |
 | **6. Approved & Released** | `completed` | Business | Business signs `approve_milestone` and `release_funds` with 1-Click Passkey. Worker Smart Account receives payout in ~5s; source documents auto-purge immediately. |
-| **7. Dispute (If Needed)** | `disputed` -> `resolved` | Either Party / Resolver | Either party flags `dispute_escrow` via Passkey to freeze funds. Dispute Resolver arbitrates on-chain using the immutable audit report hash and Noir ZK proof. |
+| **7. Dispute (If Needed)** | `disputed` -> `resolved` | Either Party / Resolver | Either party flags `dispute_escrow` via Passkey to freeze funds. Dispute Resolver arbitrates on-chain using the immutable audit report hash and compliance attestation. |
 
 ---
 
@@ -168,13 +168,13 @@ Verifai is built with zero-trust backend enforcement so sensitive client files (
 
 ### Strict Role & Tenant Isolation
 - **Business-to-Business Isolation:** `GET /v1/tasks` scopes Business accounts exclusively to `creatorId = user.id`. Attempting to read or download another business's work order or files returns `403 Forbidden`.
-- **Strict Role Separation:** Workers cannot create work orders (`POST /v1/tasks` returns `403`) or invoke business escrow transitions (`deploy`, `fund`, `approve`, `release`). Businesses cannot claim tasks (`POST /v1/tasks/:id/claim` returns `403`) or mutate a worker's execution checklist, x402 verification, or Noir ZK proof.
+- **Strict Role Separation:** Workers cannot create work orders (`POST /v1/tasks` returns `403`) or invoke business escrow transitions (`deploy`, `fund`, `approve`, `release`). Businesses cannot claim tasks (`POST /v1/tasks/:id/claim` returns `403`) or mutate a worker's execution checklist, x402 verification, or compliance attestation.
 - **Pre-Claim Redaction:** Workers browsing the open `Available Queue` only see summary metadata (vertical, title, bounty, deliverable, SLA, flag count). Raw client line items (`invoiceData`, `ledgerData`), line-item discrepancy descriptions, AI Copilot threads, and encrypted file downloads are strictly redacted and locked until a single Worker claims the order. Once claimed, all other workers lose access (`403`).
 
 ### Cryptographic Document Vault & Post-Settlement Auto-Purge
 - **Envelope Encryption Before Storage:** Every uploaded PDF, Excel workbook, CSV, JSON, or scan is encrypted in memory with **AES-256-GCM** (256-bit server-only key, random 12-byte IV, 16-byte authentication tag) before being written to a **Private Vercel Blob** store. No public URLs exist.
 - **Verified Decryption Stream:** Downloads (`GET /v1/tasks/:id/documents/:docId`) verify session auth, role, and task assignment, decrypt in memory, re-verify the original plaintext **SHA-256** digest, and stream with `Cache-Control: no-store`.
-- **Automatic Destruction on Settlement:** When escrow transitions to `completed` or `resolved`, `purgeTaskDocuments()` permanently deletes all encrypted blobs from Vercel Blob (`del()`), wipes raw `invoiceData` and `ledgerData` from PostgreSQL, stamps `documentsPurgedAt`, and responds with `410 Gone` to future download requests. Only the original file `SHA-256` fingerprints, signed audit report hash, and **Noir ZK compliance proof** remain as verifiable compliance evidence.
+- **Automatic Destruction on Settlement:** When escrow transitions to `completed` or `resolved`, `purgeTaskDocuments()` permanently deletes all encrypted blobs from Vercel Blob (`del()`), wipes raw `invoiceData` and `ledgerData` from PostgreSQL, stamps `documentsPurgedAt`, and responds with `410 Gone` to future download requests. Only the original file `SHA-256` fingerprints, signed audit report hash, and **salted compliance attestation** remain as verifiable compliance evidence.
 
 ### Infrastructure & API Hardening
 - **Hidden Origin Architecture:** All browser traffic routes through Next.js server-side proxy handlers (`/api/*`) to the API origin over TLS using an encrypted server-only `X-Verifai-Proxy-Secret` header. Direct requests to the backend origin without the secret receive `403 Forbidden`.
@@ -247,8 +247,8 @@ Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minute
    - Click **Accept & Claim Work Order** -> raw data, Encrypted Source Vault decryption, and the domain **AI Copilot** unlock immediately.
 5. **Run the Full On-Chain Escrow Flow:**
    - Back in the Business window: click **Deploy Trustless Work Escrow** (gasless via Verifai Relayer), then **Lock Funds in Escrow** (1-Click Passkey).
-   - In the Worker window: resolve flags, complete checklist, click **x402 Audit Report**, **Mint Noir ZK Proof**, and **Submit Verified Proof to Escrow** (1-Click Passkey).
-   - In the Business window: verify the Noir ZK Proof, click **Approve Deliverable**, and **Release Funds** (1-Click Passkey) -> funds settle to the Worker's Smart Account in ~5s and the Encrypted Source Vault transitions to **Auto-Purged**.
+   - In the Worker window: follow the guided **Worker Completion Steps** in the right panel (resolve flags, complete checklist, click **Attest & Generate AI Report (0.10 USDC)**, **Seal Compliance Attestation**, and **Submit Verified Proof to Escrow** with 1-Click Passkey).
+   - In the Business window: verify the Compliance Attestation, click **Approve Deliverable**, and **Release Funds** (1-Click Passkey) -> funds settle to the Worker's Smart Account in ~5s and the Encrypted Source Vault transitions to **Auto-Purged**.
 
 ---
 
@@ -335,7 +335,7 @@ verifai/
 │   │   │   │   ├── trustlessWork.ts# Trustless Work single-release deployer & helper client
 │   │   │   │   ├── vault.ts        # AES-256-GCM encryption, PDF/Excel parser, Blob vault & auto-purge
 │   │   │   │   ├── verticals.ts    # 8 enterprise B2B verticals + Custom Workflow definitions
-│   │   │   │   └── zkCompliance.ts # Noir ZK compliance prover & verifier
+│   │   │   │   └── zkCompliance.ts # Salted SHA-256 compliance commitment & HMAC verifier
 │   │   │   └── routes/             # auth, tasks, copilot, escrow, integrations, relayer
 │   │   └── Dockerfile
 │   └── web/                        # Next.js 15 App Router + Tailwind CSS Frontend
@@ -347,13 +347,20 @@ verifai/
 │           │   └── api/            # Server-side encrypted origin proxy routes
 │           ├── components/         # CreateWorkOrderModal, VerticalFilterMenu, StellarTreasuryPanel, Logo
 │           └── lib/                # smartAccount, smartAccountEscrow (Passkey Soroban signer), api
-├── circuits/
-│   └── compliance_proof/           # Noir ZK circuit (Nargo.toml + src/main.nr)
 └── .env.example
 ```
 
 ---
 
-## 11. License
+## 11. Honest Scope & Limitations
+
+- **Stellar Testnet Only (Unaudited):** Verifai runs live on Stellar Testnet for hackathon evaluation. Smart account integrations, relayer logic, and escrow flows have not undergone a third-party security audit and should not be used with real Mainnet funds without an audit.
+- **Compliance Attestations (Off-Chain Commitment + On-Chain Hash Anchor):** Compliance attestations enforce 100% checklist completion and zero unresolved discrepancies, sealing a salted `SHA-256` hiding commitment and `HMAC-SHA256` integrity signature off-chain while anchoring the commitment / audit report hash on-chain in Trustless Work milestone evidence.
+- **Blend v2.1 Testnet Reserve Asset:** Blend's official `TestnetV2` pool (`CCEBVD...4HGF`) lists native `XLM` and Blend's mock Testnet USDC rather than Circle's Testnet `USDC`/`EURC` SAC contracts. Accordingly, Testnet Blend Supply/Withdraw defaults to native `XLM` (funded gaslessly with 50 Testnet XLM via our Relayer), while Mainnet Blend v2 pools natively support Circle `USDC` and `EURC`.
+- **Hosted Relayer & AI Model Configuration:** Gas sponsorship relies on the self-hosted Testnet relayer (`POST /v1/relayer`) with per-minute rate limiting, and AI Copilot synthesis connects to an OpenAI-compatible LLM endpoint configured server-side alongside deterministic variance calculations.
+
+---
+
+## 12. License
 
 MIT License. Built for **Stellar Hacks: Full Orbit**.

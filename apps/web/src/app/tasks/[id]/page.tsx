@@ -450,7 +450,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
     setBusyAction("complete");
     try {
       const evidenceRef = detail.task.zkProof
-        ? `zk-noir:${detail.task.zkProof.publicInputs.proofCommitment}`
+        ? `attest:${detail.task.zkProof.publicInputs.proofCommitment}`
         : `sha256:${detail.task.reportHash}`;
 
       let txHash: string | undefined;
@@ -690,10 +690,10 @@ const TaskWorkspacePage = (): React.JSX.Element => {
       });
       if (detail) setDetail({ ...detail, task: res.task });
       setInfo(
-        "Noir Zero-Knowledge Compliance Proof generated! Private document data stays off-chain."
+        "Compliance Attestation sealed! Salted SHA-256 commitment generated while client files stay off-chain."
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to generate ZK compliance proof");
+      setError(err instanceof Error ? err.message : "Failed to seal compliance attestation");
     } finally {
       setBusyAction(null);
     }
@@ -709,12 +709,12 @@ const TaskWorkspacePage = (): React.JSX.Element => {
         { method: "POST" }
       );
       if (res.valid) {
-        setInfo("ZK Compliance Proof cryptographically verified: all constraints satisfied.");
+        setInfo("Compliance Attestation verified: all flags resolved, criteria complete, and HMAC signature valid.");
       } else {
-        setError(res.reason || "ZK proof verification failed");
+        setError(res.reason || "Compliance attestation verification failed");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "ZK verification failed");
+      setError(err instanceof Error ? err.message : "Compliance verification failed");
     } finally {
       setBusyAction(null);
     }
@@ -894,7 +894,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
               {task.documentsPurgedAt && (
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-300">
                   Raw source files were permanently purged after escrow settlement. SHA-256 file
-                  fingerprints and the Noir ZK compliance proof remain verifiable.
+                  fingerprints and the signed compliance attestation remain verifiable.
                 </div>
               )}
 
@@ -1105,10 +1105,10 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                           className="inline-flex items-center gap-1 rounded bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
-                          {busyAction === "zk" ? "Proving..." : "Mint Noir ZK Proof"}
+                          {busyAction === "zk" ? "Sealing..." : "Seal Compliance Attestation"}
                         </button>
                       ) : (
-                        <span className="text-[11px] text-zinc-400">Awaiting Worker ZK Proof</span>
+                        <span className="text-[11px] text-zinc-400">Awaiting Compliance Attestation</span>
                       )
                     ) : (
                       <button
@@ -1118,13 +1118,13 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                         className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
-                        Verify Noir ZK Proof
+                        Verify Compliance Attestation
                       </button>
                     )}
                   </div>
                   {task.zkProof && (
                     <div className="rounded border border-emerald-500/30 bg-[#070a0f] p-2 font-mono text-[10px] text-emerald-300 break-all">
-                      Noir Commitment: {task.zkProof.publicInputs.proofCommitment}
+                      Salted Commitment: {task.zkProof.publicInputs.proofCommitment}
                     </div>
                   )}
                   <pre className="whitespace-pre-wrap font-sans text-zinc-300">
@@ -1349,16 +1349,16 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                       })}
                     >
                       <div className="flex items-center justify-between gap-2 font-medium">
-                        <span>3. Mint Noir ZK Compliance Proof</span>
+                        <span>3. Seal Compliance Attestation</span>
                         <span className="font-mono text-[10px]">
-                          {workerZkMinted ? "Minted" : workerAttested ? "Next" : "Pending Step 2"}
+                          {workerZkMinted ? "Sealed" : workerAttested ? "Next" : "Pending Step 2"}
                         </span>
                       </div>
                       {workerAttested && !workerZkMinted && (
                         <>
                           <p className="text-[11px] text-zinc-400">
-                            Proves 100% completion and zero unresolved high-severity flags without
-                            exposing client data on-chain.
+                            Seals a salted SHA-256 commitment and HMAC signature verifying 100%
+                            completion without exposing client data on-chain.
                           </p>
                           <button
                             type="button"
@@ -1366,7 +1366,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                             onClick={() => void handleGenerateZkProof()}
                             className="w-full rounded-lg border border-emerald-500/50 bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors"
                           >
-                            {busyAction === "zk" ? "Minting ZK Proof..." : "Mint Noir ZK Proof"}
+                            {busyAction === "zk" ? "Sealing Attestation..." : "Seal Compliance Attestation"}
                           </button>
                         </>
                       )}
