@@ -84,6 +84,9 @@ const BLEND_CONFIG = {
   poolId:
     process.env.BLEND_V2_POOL_ID ||
     "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+  xlmReserveContract:
+    process.env.BLEND_V2_XLM_CONTRACT ||
+    "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   usdcReserveContract:
     process.env.BLEND_V2_USDC_CONTRACT ||
     "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
@@ -534,37 +537,44 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     const { server, networkPassphrase } = getSorobanRpc();
     const pool = new Contract(BLEND_CONFIG.poolId);
 
-    let reserveData: Record<string, unknown> | null = null;
-    try {
-      const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
-        fee: "100",
-        networkPassphrase,
-      })
-        .addOperation(
-          pool.call("get_reserve", new Address(BLEND_CONFIG.usdcReserveContract).toScVal())
-        )
-        .setTimeout(30)
-        .build();
-
-      const sim = await server.simulateTransaction(tx);
-      if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
-        const raw = scValToNative(sim.result.retval) as Record<string, unknown>;
-        reserveData = JSON.parse(
-          JSON.stringify(raw, (_k, v) => (typeof v === "bigint" ? v.toString() : v))
-        ) as Record<string, unknown>;
+    const fetchReserve = async (assetContract: string): Promise<Record<string, unknown> | null> => {
+      try {
+        const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+          fee: "100",
+          networkPassphrase,
+        })
+          .addOperation(pool.call("get_reserve", new Address(assetContract).toScVal()))
+          .setTimeout(30)
+          .build();
+        const sim = await server.simulateTransaction(tx);
+        if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+          const raw = scValToNative(sim.result.retval) as Record<string, unknown>;
+          return JSON.parse(
+            JSON.stringify(raw, (_k, v) => (typeof v === "bigint" ? v.toString() : v))
+          ) as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore single reserve read failure
       }
-    } catch {
-      reserveData = null;
-    }
+      return null;
+    };
 
-    const metrics = computeBlendMetrics(reserveData);
+    const [usdcReserve, xlmReserve] = await Promise.all([
+      fetchReserve(BLEND_CONFIG.usdcReserveContract),
+      fetchReserve(BLEND_CONFIG.xlmReserveContract),
+    ]);
+
+    const metrics = computeBlendMetrics(usdcReserve);
+    const xlmMetrics = computeBlendMetrics(xlmReserve);
     const payload = {
       network: config.STELLAR_NETWORK,
       poolId: BLEND_CONFIG.poolId,
+      xlmReserveContract: BLEND_CONFIG.xlmReserveContract,
       usdcReserveContract: BLEND_CONFIG.usdcReserveContract,
       backstopId: BLEND_CONFIG.backstopId,
-      reserve: reserveData,
+      reserve: usdcReserve,
       metrics,
+      xlmMetrics,
     };
     blendPoolCache = {
       expiresAt: Date.now() + BLEND_CACHE_TTL_MS,
@@ -581,6 +591,8 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     if (!accountId) {
       return reply.send({
         accountId: null,
+        walletXlm: "0.00",
+        suppliedXlm: "0.00",
         walletBlendUsdc: "0.00",
         suppliedUsdc: "0.00",
       });
@@ -588,83 +600,99 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
 
     const { server, networkPassphrase } = getSorobanRpc();
     const pool = new Contract(BLEND_CONFIG.poolId);
-    const token = new Contract(BLEND_CONFIG.usdcReserveContract);
+    const xlmToken = new Contract(BLEND_CONFIG.xlmReserveContract);
+    const usdcToken = new Contract(BLEND_CONFIG.usdcReserveContract);
     const userScVal = new Address(accountId).toScVal();
 
-    let walletBlendUsdc = 0;
-    let suppliedUsdc = 0;
+    const readTokenBalance = async (token: Contract): Promise<number> => {
+      try {
+        const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+          fee: "100",
+          networkPassphrase,
+        })
+          .addOperation(token.call("balance", userScVal))
+          .setTimeout(30)
+          .build();
+        const sim = await server.simulateTransaction(tx);
+        if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+          return Number(BigInt(scValToNative(sim.result.retval))) / 1e7;
+        }
+      } catch {
+        // Return 0 on failure
+      }
+      return 0;
+    };
 
-    await Promise.all([
-      (async () => {
-        try {
-          const tx = new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+    const readReserveMeta = async (
+      assetContract: string,
+      fallbackIndex: number
+    ): Promise<{ index: number; bRate: number }> => {
+      try {
+        const sim = await server.simulateTransaction(
+          new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
             fee: "100",
             networkPassphrase,
           })
-            .addOperation(token.call("balance", userScVal))
+            .addOperation(pool.call("get_reserve", new Address(assetContract).toScVal()))
             .setTimeout(30)
-            .build();
-          const sim = await server.simulateTransaction(tx);
-          if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
-            walletBlendUsdc = Number(BigInt(scValToNative(sim.result.retval))) / 1e7;
-          }
-        } catch {
-          walletBlendUsdc = 0;
+            .build()
+        );
+        if (rpc.Api.isSimulationSuccess(sim) && sim.result?.retval) {
+          const r = scValToNative(sim.result.retval) as {
+            config?: { index?: number };
+            data?: { b_rate?: bigint | number };
+          };
+          return {
+            index: typeof r.config?.index === "number" ? r.config.index : fallbackIndex,
+            bRate: r.data?.b_rate !== undefined ? Number(r.data.b_rate) / 1e12 : 1,
+          };
         }
-      })(),
-      (async () => {
-        try {
-          const [posSim, resSim] = await Promise.all([
-            server.simulateTransaction(
-              new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
-                fee: "100",
-                networkPassphrase,
-              })
-                .addOperation(pool.call("get_positions", userScVal))
-                .setTimeout(30)
-                .build()
-            ),
-            server.simulateTransaction(
-              new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
-                fee: "100",
-                networkPassphrase,
-              })
-                .addOperation(
-                  pool.call("get_reserve", new Address(BLEND_CONFIG.usdcReserveContract).toScVal())
-                )
-                .setTimeout(30)
-                .build()
-            ),
-          ]);
+      } catch {
+        // Fallback
+      }
+      return { index: fallbackIndex, bRate: 1 };
+    };
 
-          if (rpc.Api.isSimulationSuccess(posSim) && posSim.result?.retval) {
-            const pos = scValToNative(posSim.result.retval) as {
-              supply?: Record<string, bigint | number>;
-              collateral?: Record<string, bigint | number>;
-            };
-            let reserveIndex = 3;
-            let bRate = 1;
-            if (rpc.Api.isSimulationSuccess(resSim) && resSim.result?.retval) {
-              const r = scValToNative(resSim.result.retval) as {
-                config?: { index?: number };
-                data?: { b_rate?: bigint | number };
-              };
-              if (typeof r.config?.index === "number") reserveIndex = r.config.index;
-              if (r.data?.b_rate !== undefined) bRate = Number(r.data.b_rate) / 1e12;
-            }
-            const rawBToken =
-              Number(pos.supply?.[String(reserveIndex)] ?? 0) +
-              Number(pos.collateral?.[String(reserveIndex)] ?? 0);
-            suppliedUsdc = (rawBToken * bRate) / 1e7;
-          }
-        } catch {
-          suppliedUsdc = 0;
-        }
-      })(),
+    const [walletXlm, walletBlendUsdc, posSim, xlmMeta, usdcMeta] = await Promise.all([
+      readTokenBalance(xlmToken),
+      readTokenBalance(usdcToken),
+      server
+        .simulateTransaction(
+          new TransactionBuilder(new Account(SIM_SOURCE, "0"), {
+            fee: "100",
+            networkPassphrase,
+          })
+            .addOperation(pool.call("get_positions", userScVal))
+            .setTimeout(30)
+            .build()
+        )
+        .catch(() => null),
+      readReserveMeta(BLEND_CONFIG.xlmReserveContract, 0),
+      readReserveMeta(BLEND_CONFIG.usdcReserveContract, 3),
     ]);
+
+    let suppliedXlm = 0;
+    let suppliedUsdc = 0;
+
+    if (posSim && rpc.Api.isSimulationSuccess(posSim) && posSim.result?.retval) {
+      const pos = scValToNative(posSim.result.retval) as {
+        supply?: Record<string, bigint | number>;
+        collateral?: Record<string, bigint | number>;
+      };
+      const rawXlmB =
+        Number(pos.supply?.[String(xlmMeta.index)] ?? 0) +
+        Number(pos.collateral?.[String(xlmMeta.index)] ?? 0);
+      const rawUsdcB =
+        Number(pos.supply?.[String(usdcMeta.index)] ?? 0) +
+        Number(pos.collateral?.[String(usdcMeta.index)] ?? 0);
+      suppliedXlm = (rawXlmB * xlmMeta.bRate) / 1e7;
+      suppliedUsdc = (rawUsdcB * usdcMeta.bRate) / 1e7;
+    }
 
     return reply.send({
       accountId,
+      walletXlm: walletXlm.toFixed(2),
+      suppliedXlm: suppliedXlm.toFixed(2),
       walletBlendUsdc: walletBlendUsdc.toFixed(2),
       suppliedUsdc: suppliedUsdc.toFixed(2),
     });
@@ -674,7 +702,7 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(request, reply);
     if (!user) return;
     if (config.STELLAR_NETWORK !== "testnet") {
-      return reply.code(400).send({ error: "Blend reserve faucet is only available on Testnet" });
+      return reply.code(400).send({ error: "Testnet XLM funding is only available on Testnet" });
     }
     const accountId = user.smartAccountId || user.stellarAddress;
     if (!accountId) {
@@ -688,18 +716,19 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       const { server, networkPassphrase, rpcUrl } = getSorobanRpc();
       const relayerKeypair = Keypair.fromSecret(config.RELAYER_SECRET_KEY);
       const account = await server.getAccount(relayerKeypair.publicKey());
-      const token = new Contract(BLEND_CONFIG.usdcReserveContract);
-      const mintStroops = BigInt(100 * 10_000_000);
+      const xlmToken = new Contract(BLEND_CONFIG.xlmReserveContract);
+      const transferStroops = BigInt(50 * 10_000_000);
 
       const tx = new TransactionBuilder(account, {
         fee: "100000",
         networkPassphrase,
       })
         .addOperation(
-          token.call(
-            "mint",
+          xlmToken.call(
+            "transfer",
+            new Address(relayerKeypair.publicKey()).toScVal(),
             new Address(accountId).toScVal(),
-            nativeToScVal(mintStroops, { type: "i128" })
+            nativeToScVal(transferStroops, { type: "i128" })
           )
         )
         .setTimeout(120)
@@ -709,17 +738,18 @@ export async function integrationsRoutes(app: FastifyInstance): Promise<void> {
       prepared.sign(relayerKeypair);
       const sendRes = await server.sendTransaction(prepared);
       if (sendRes.status === "ERROR") {
-        return reply.code(400).send({ error: "Blend Testnet USDC mint transaction failed" });
+        return reply.code(400).send({ error: "Testnet XLM transfer to Smart Account failed" });
       }
       await pollSorobanTxRaw(rpcUrl, sendRes.hash);
       return reply.send({
         status: "SUCCESS",
         hash: sendRes.hash,
-        amountUsdc: "100.00",
+        asset: "XLM",
+        amount: "50.00",
       });
     } catch (err) {
       return reply.code(502).send({
-        error: err instanceof Error ? err.message : "Failed to mint Blend Testnet USDC",
+        error: err instanceof Error ? err.message : "Failed to fund Testnet XLM for Blend",
       });
     }
   });

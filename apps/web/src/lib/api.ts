@@ -224,14 +224,18 @@ export interface BlendPoolMetrics {
 export interface BlendPoolResponse {
   network: string;
   poolId: string;
+  xlmReserveContract?: string;
   usdcReserveContract: string;
   backstopId: string;
   reserve: Record<string, unknown> | null;
   metrics?: BlendPoolMetrics;
+  xlmMetrics?: BlendPoolMetrics;
 }
 
 export interface BlendPositionResponse {
   accountId: string | null;
+  walletXlm?: string;
+  suppliedXlm?: string;
   walletBlendUsdc: string;
   suppliedUsdc: string;
 }

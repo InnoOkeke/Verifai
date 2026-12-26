@@ -207,6 +207,14 @@ Work Order: **`Q4 Commercial Insurance Claims & Multi-Currency Payout Audit`** (
 | **5. Approve Deliverable** | `approve_milestone` (Milestone `#0`) | Business Passkey (`C...`) | [`ca2308f6...8852ec`](https://stellar.expert/explorer/testnet/tx/ca2308f6d40e282c1d81a39ca810caf82c55964043ed0864e3ad7e208b8852ec) |
 | **6. Release Funds & Auto-Purge** | `release_funds` -> Worker paid `+1.9440 USDC`, vault purged | Business Passkey (`C...`) | [`817537d1...2014a2`](https://stellar.expert/explorer/testnet/tx/817537d1e15e6c70be21d487c4d62f1461a7f76e41e3d3d8d34e679cad2014a2) |
 
+### Live Cross-Chain Funding Proof (Circle CCTP v2: Base Sepolia -> Stellar Domain 27)
+Native `5.00 USDC` bridged directly from an EVM wallet on Base Sepolia into the Business Passkey Smart Account ([`CCTMJ5...ABB5`](https://stellar.expert/explorer/testnet/contract/CCTMJ5QNELLTB3BV2UL3YJBXX4FSELAAE22MTA6TY7ELB3V6CEX3ABB5)) with zero wrapped tokens and gasless Stellar-side minting:
+
+| Stage | Network & Contract | Verified Explorer Link |
+| :--- | :--- | :--- |
+| **1. EVM Burn (`5.00 USDC`)** | Base Sepolia (`TokenMessengerV2.depositForBurn`, Domain `27`) | [`0x74fca2a1...672ea672`](https://sepolia.basescan.org/tx/0x74fca2a137d1a7d384728b2353391662620fabd46cd81ab3fc2a52a7672ea672) |
+| **2. Gasless Stellar Mint (`+5.00 USDC`)** | Stellar Testnet (`MessageTransmitter.receive_message` via Verifai Relayer) | [`c2077c35...f5cc3e`](https://stellar.expert/explorer/testnet/tx/c2077c357bcba1e6d2f81c43e7ca2aa2c734a28f0fb796c6d5d2c7f3d9f5cc3e) |
+
 ### Verified Settlement & Privacy Proof
 - **Exact On-Chain Balance Reconciliation:**
   - Escrow (`CATU7O...GMZJ`): `0.0000` -> `2.0000` -> **`0.0000 USDC`** (fully settled)

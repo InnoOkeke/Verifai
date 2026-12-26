@@ -108,6 +108,7 @@ export const StellarTreasuryPanel = ({
   const [pollingAttestation, setPollingAttestation] = useState<boolean>(false);
 
   // Blend state
+  const [blendAsset, setBlendAsset] = useState<"XLM" | "USDC">("XLM");
   const [blendAction, setBlendAction] = useState<"supply" | "withdraw">("supply");
   const [blendAmount, setBlendAmount] = useState<string>(defaultAmount || "10");
 
@@ -282,21 +283,21 @@ export const StellarTreasuryPanel = ({
     }
   };
 
-  const handleMintBlendTestnetUsdc = async (): Promise<void> => {
+  const handleFundBlendTestnetXlm = async (): Promise<void> => {
     setError(null);
     setSuccess(null);
     setLastStellarTx(null);
-    setBusyLabel("Minting 100 Blend Testnet USDC (gasless)...");
+    setBusyLabel("Transferring 50 Testnet XLM to your Smart Account (gasless)...");
     try {
-      const res = await apiFetch<{ status: string; hash: string; amountUsdc: string }>(
+      const res = await apiFetch<{ status: string; hash: string; asset: string; amount: string }>(
         "/v1/integrations/blend/faucet",
         { method: "POST" }
       );
       setLastStellarTx(res.hash);
-      setSuccess("Minted 100.00 Blend Testnet USDC into your Smart Account.");
+      setSuccess("Funded 50.00 Testnet XLM into your Smart Account for Blend v2.1 yield.");
       await refreshBlendState();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to mint Blend Testnet USDC");
+      setError(err instanceof Error ? err.message : "Failed to fund Testnet XLM");
     } finally {
       setBusyLabel(null);
     }
@@ -310,17 +311,24 @@ export const StellarTreasuryPanel = ({
     }
     const parsedAmount = Number(blendAmount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setError("Enter a valid USDC amount.");
+      setError(`Enter a valid ${blendAsset} amount.`);
       return;
     }
+
+    const reserveContract =
+      blendAsset === "XLM"
+        ? blendPool?.xlmReserveContract ||
+          "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+        : blendPool?.usdcReserveContract ||
+          "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU";
 
     setError(null);
     setSuccess(null);
     setLastStellarTx(null);
     setBusyLabel(
       blendAction === "supply"
-        ? "Confirm Passkey to supply USDC to Blend v2.1..."
-        : "Confirm Passkey to withdraw USDC from Blend v2.1..."
+        ? `Confirm Passkey to supply ${blendAsset} to Blend v2.1...`
+        : `Confirm Passkey to withdraw ${blendAsset} from Blend v2.1...`
     );
 
     try {
@@ -329,21 +337,21 @@ export const StellarTreasuryPanel = ({
           blendAction === "supply"
             ? await supplyBlendWithPasskey({
                 poolId: blendPool.poolId,
-                usdcReserveContract: blendPool.usdcReserveContract,
+                usdcReserveContract: reserveContract,
                 smartAccountId: userSmartAccountId,
                 amountUsdc: parsedAmount,
               })
             : await withdrawBlendWithPasskey({
                 poolId: blendPool.poolId,
-                usdcReserveContract: blendPool.usdcReserveContract,
+                usdcReserveContract: reserveContract,
                 smartAccountId: userSmartAccountId,
                 amountUsdc: parsedAmount,
               });
         setLastStellarTx(res.hash);
         setSuccess(
           blendAction === "supply"
-            ? `Supplied ${parsedAmount.toFixed(2)} USDC into Blend v2.1 (${res.hash.slice(0, 10)}...)`
-            : `Withdrew ${parsedAmount.toFixed(2)} USDC from Blend v2.1 (${res.hash.slice(0, 10)}...)`
+            ? `Supplied ${parsedAmount.toFixed(2)} ${blendAsset} into Blend v2.1 (${res.hash.slice(0, 10)}...)`
+            : `Withdrew ${parsedAmount.toFixed(2)} ${blendAsset} from Blend v2.1 (${res.hash.slice(0, 10)}...)`
         );
       } else if (userStellarAddress && blendAction === "supply") {
         const built = await apiFetch<{ unsignedTransaction: string }>(
@@ -361,7 +369,7 @@ export const StellarTreasuryPanel = ({
           address: userStellarAddress,
         });
         setLastStellarTx(hash);
-        setSuccess(`Supplied ${parsedAmount.toFixed(2)} USDC to Blend v2.1 (${hash.slice(0, 10)}...)`);
+        setSuccess(`Supplied ${parsedAmount.toFixed(2)} ${blendAsset} to Blend v2.1 (${hash.slice(0, 10)}...)`);
       }
       await refreshBlendState();
       onBalanceChanged?.();
@@ -634,51 +642,94 @@ export const StellarTreasuryPanel = ({
 
       {currentTab === "blend" && (
         <div className="space-y-4 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-200">
+              Blend v2.1 Lending Reserve
+            </span>
+            <div className="inline-flex rounded-lg border border-zinc-800 bg-[#070a0f] p-0.5 text-[11px]">
+              {(["XLM", "USDC"] as const).map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => {
+                    setBlendAsset(sym);
+                    setError(null);
+                  }}
+                  className={clsx("rounded-md px-3 py-1 font-medium transition-colors", {
+                    "bg-emerald-500 text-zinc-950 font-semibold": blendAsset === sym,
+                    "text-zinc-400 hover:text-zinc-200": blendAsset !== sym,
+                  })}
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
               <div className="text-[10px] font-medium text-zinc-500">Est. Supply APY</div>
               <div className="mt-1 font-display text-base font-semibold tabular-nums text-emerald-400">
-                {blendPool?.metrics
-                  ? `${blendPool.metrics.estimatedSupplyApyPercent.toFixed(2)}%`
+                {(blendAsset === "XLM" ? blendPool?.xlmMetrics : blendPool?.metrics)
+                  ? `${(blendAsset === "XLM" ? blendPool?.xlmMetrics : blendPool?.metrics)!.estimatedSupplyApyPercent.toFixed(2)}%`
                   : "..."}
               </div>
             </div>
             <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
               <div className="text-[10px] font-medium text-zinc-500">Pool Utilization</div>
               <div className="mt-1 font-display text-base font-semibold tabular-nums text-zinc-100">
-                {blendPool?.metrics
-                  ? `${blendPool.metrics.utilizationPercent.toFixed(1)}%`
+                {(blendAsset === "XLM" ? blendPool?.xlmMetrics : blendPool?.metrics)
+                  ? `${(blendAsset === "XLM" ? blendPool?.xlmMetrics : blendPool?.metrics)!.utilizationPercent.toFixed(1)}%`
                   : "..."}
               </div>
             </div>
             <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
               <div className="text-[10px] font-medium text-zinc-500">Your Supplied</div>
               <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-emerald-400">
-                ${blendPosition?.suppliedUsdc ?? "0.00"}
+                {blendAsset === "XLM"
+                  ? `${blendPosition?.suppliedXlm ?? "0.00"} XLM`
+                  : `$${blendPosition?.suppliedUsdc ?? "0.00"}`}
               </div>
             </div>
             <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3">
-              <div className="text-[10px] font-medium text-zinc-500">Blend Wallet</div>
+              <div className="text-[10px] font-medium text-zinc-500">Smart Account</div>
               <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                ${blendPosition?.walletBlendUsdc ?? "0.00"}
+                {blendAsset === "XLM"
+                  ? `${blendPosition?.walletXlm ?? "0.00"} XLM`
+                  : `$${blendPosition?.walletBlendUsdc ?? "0.00"}`}
               </div>
             </div>
           </div>
 
-          {isTestnet && Number(blendPosition?.walletBlendUsdc ?? "0") < 1 && (
+          {isTestnet && blendAsset === "XLM" && Number(blendPosition?.walletXlm ?? "0") < 10 && (
             <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-[11px] text-sky-200 leading-relaxed">
-                Blend TestnetV2 uses its own Testnet USDC reserve token. Mint 100 free Blend Testnet
-                USDC gaslessly to test live Supply &amp; Withdraw with 1-Click Passkey.
+                Fund 50 free Testnet XLM directly into your Passkey Smart Account (gasless) to test
+                live Blend v2.1 Supply &amp; Withdraw right now.
               </div>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleMintBlendTestnetUsdc()}
+                onClick={() => void handleFundBlendTestnetXlm()}
                 className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-[11px] font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
               >
-                <Droplets className="h-3.5 w-3.5" /> Get 100 Blend USDC
+                <Droplets className="h-3.5 w-3.5" /> Get 50 Testnet XLM
               </button>
+            </div>
+          )}
+
+          {isTestnet && blendAsset === "USDC" && Number(blendPosition?.walletBlendUsdc ?? "0") < 1 && (
+            <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3 text-[11px] text-zinc-400 leading-relaxed">
+              Blend TestnetV2 uses its own reserve USDC token. Switch to <strong className="text-zinc-200">XLM</strong> above for instant 1-click Testnet funding, or obtain Blend Testnet USDC from{" "}
+              <a
+                href="https://testnet.blend.capital/"
+                target="_blank"
+                rel="noreferrer"
+                className="text-sky-400 hover:underline"
+              >
+                testnet.blend.capital
+              </a>
+              .
             </div>
           )}
 
@@ -723,24 +774,36 @@ export const StellarTreasuryPanel = ({
               <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
                 <span>
                   {blendAction === "supply"
-                    ? "Amount to Supply (USDC)"
-                    : "Amount to Withdraw (USDC)"}
+                    ? `Amount to Supply (${blendAsset})`
+                    : `Amount to Withdraw (${blendAsset})`}
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
-                    setBlendAmount(
-                      blendAction === "supply"
-                        ? blendPosition?.walletBlendUsdc ?? "10"
-                        : blendPosition?.suppliedUsdc ?? "0"
-                    )
-                  }
+                  onClick={() => {
+                    if (blendAsset === "XLM") {
+                      setBlendAmount(
+                        blendAction === "supply"
+                          ? blendPosition?.walletXlm ?? "10"
+                          : blendPosition?.suppliedXlm ?? "0"
+                      );
+                    } else {
+                      setBlendAmount(
+                        blendAction === "supply"
+                          ? blendPosition?.walletBlendUsdc ?? "10"
+                          : blendPosition?.suppliedUsdc ?? "0"
+                      );
+                    }
+                  }}
                   className="font-mono text-emerald-400 hover:underline"
                 >
                   Max:{" "}
-                  {blendAction === "supply"
-                    ? blendPosition?.walletBlendUsdc ?? "0.00"
-                    : blendPosition?.suppliedUsdc ?? "0.00"}
+                  {blendAsset === "XLM"
+                    ? blendAction === "supply"
+                      ? blendPosition?.walletXlm ?? "0.00"
+                      : blendPosition?.suppliedXlm ?? "0.00"
+                    : blendAction === "supply"
+                      ? blendPosition?.walletBlendUsdc ?? "0.00"
+                      : blendPosition?.suppliedUsdc ?? "0.00"}
                 </button>
               </div>
               <input
@@ -762,16 +825,16 @@ export const StellarTreasuryPanel = ({
               {busyLabel
                 ? busyLabel
                 : blendAction === "supply"
-                  ? `Supply ${blendAmount} USDC to Blend v2.1 (1-Click Passkey)`
-                  : `Withdraw ${blendAmount} USDC from Blend v2.1 (1-Click Passkey)`}
+                  ? `Supply ${blendAmount} ${blendAsset} to Blend v2.1 (1-Click Passkey)`
+                  : `Withdraw ${blendAmount} ${blendAsset} from Blend v2.1 (1-Click Passkey)`}
             </button>
 
             {blendPool && (
               <div className="flex items-center justify-between pt-1 text-[10px] font-mono text-zinc-500">
                 <span>
-                  Pool Liquidity: $
-                  {blendPool.metrics
-                    ? blendPool.metrics.totalSuppliedUsdc.toLocaleString()
+                  Pool Reserve:{" "}
+                  {(blendAsset === "XLM" ? blendPool.xlmMetrics : blendPool.metrics)
+                    ? `${(blendAsset === "XLM" ? blendPool.xlmMetrics : blendPool.metrics)!.totalSuppliedUsdc.toLocaleString()} ${blendAsset}`
                     : "..."}
                 </span>
                 <a
