@@ -748,6 +748,25 @@ const TaskWorkspacePage = (): React.JSX.Element => {
 
   const verticalMeta = getVerticalMeta(task.vertical);
 
+  const totalFlags = task.reconciliationSummary.discrepancies.length;
+  const resolvedFlags = task.reconciliationSummary.discrepancies.filter(
+    (item) => item.resolved
+  ).length;
+  const allFlagsResolved = totalFlags === 0 || resolvedFlags === totalFlags;
+  const totalChecks = task.checklist.length;
+  const completedChecks = task.checklist.filter((item) => item.completed).length;
+  const allChecksDone = totalChecks === 0 || completedChecks === totalChecks;
+  const workerAuditReady = allFlagsResolved && allChecksDone;
+  const workerAttested = Boolean(task.reportHash);
+  const workerZkMinted = Boolean(task.zkProof);
+  const showWorkerGuide =
+    isWorker &&
+    task.status !== "in_review" &&
+    task.status !== "approved" &&
+    task.status !== "completed" &&
+    task.status !== "resolved" &&
+    task.status !== "disputed";
+
   return (
     <div className="min-h-screen flex flex-col bg-verifai-grid">
       <header className="sticky top-0 z-20 border-b border-white/10 bg-[#070a0f]/85 backdrop-blur-xl">
@@ -1025,11 +1044,22 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                 <button
                   type="button"
                   onClick={() => void handleVerifyX402()}
-                  disabled={busyAction === "x402"}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
+                  disabled={busyAction === "x402" || workerAttested}
+                  className={clsx(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-60",
+                    {
+                      "bg-emerald-500/15 border-emerald-500/40 text-emerald-300": workerAttested,
+                      "bg-sky-500/20 border-sky-500/40 text-sky-300 hover:bg-sky-500/30":
+                        !workerAttested,
+                    }
+                  )}
                 >
                   <FileCheck className="h-3.5 w-3.5" />
-                  {busyAction === "x402" ? "Verifying..." : "x402 Audit Report"}
+                  {busyAction === "x402"
+                    ? "Attesting..."
+                    : workerAttested
+                      ? "AI Report Attested"
+                      : "Attest AI Report (0.10 USDC)"}
                 </button>
               )}
             </div>
@@ -1236,9 +1266,112 @@ const TaskWorkspacePage = (): React.JSX.Element => {
 
               {isWorker && !task.escrowContractId && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                  Waiting for the Business to deploy and fund the Soroban escrow contract before
-                  final milestone submission. You can review discrepancies and prepare your audit
-                  report now.
+                  Waiting for the Business to deploy and lock escrow funds before final on-chain
+                  submission. You can complete Steps 1 to 3 below now.
+                </div>
+              )}
+
+              {showWorkerGuide && (
+                <div className="rounded-xl border border-zinc-800 bg-[#070a0f] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Worker Completion Steps
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-500">
+                      {[workerAuditReady, workerAttested, workerZkMinted].filter(Boolean).length}/3 ready
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div
+                      className={clsx("rounded-lg border p-2.5", {
+                        "border-emerald-500/30 bg-emerald-500/10 text-emerald-200": workerAuditReady,
+                        "border-zinc-800 bg-[#0c111b] text-zinc-200": !workerAuditReady,
+                      })}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-medium">
+                        <span>1. Resolve Flags &amp; Checklist</span>
+                        <span className="font-mono text-[10px]">
+                          {workerAuditReady
+                            ? "Done"
+                            : `${resolvedFlags}/${totalFlags} flags · ${completedChecks}/${totalChecks} checks`}
+                        </span>
+                      </div>
+                      {!workerAuditReady && (
+                        <p className="mt-1 text-[11px] text-zinc-400">
+                          Review the flagged records and check off every acceptance criterion on the
+                          left.
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      className={clsx("rounded-lg border p-2.5 space-y-2", {
+                        "border-emerald-500/30 bg-emerald-500/10 text-emerald-200": workerAttested,
+                        "border-sky-500/40 bg-sky-500/10 text-zinc-100":
+                          !workerAttested && workerAuditReady,
+                        "border-zinc-800 bg-[#0c111b] text-zinc-300":
+                          !workerAttested && !workerAuditReady,
+                      })}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-medium">
+                        <span>2. Attest AI Audit Report</span>
+                        <span className="font-mono text-[10px]">
+                          {workerAttested ? "Attested" : "0.10 USDC x402"}
+                        </span>
+                      </div>
+                      {!workerAttested && (
+                        <>
+                          <p className="text-[11px] text-zinc-400">
+                            Required before submitting. Signs a 0.10 USDC x402 Passkey transfer to
+                            generate and hash your verified AI audit report.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => void handleVerifyX402()}
+                            className="w-full rounded-lg bg-sky-500 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-50 transition-colors"
+                          >
+                            {busyAction === "x402"
+                              ? "Confirming x402 Passkey..."
+                              : "Attest & Generate AI Report (0.10 USDC)"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div
+                      className={clsx("rounded-lg border p-2.5 space-y-2", {
+                        "border-emerald-500/30 bg-emerald-500/10 text-emerald-200": workerZkMinted,
+                        "border-emerald-500/40 bg-[#0c111b] text-zinc-100":
+                          workerAttested && !workerZkMinted,
+                        "border-zinc-800 bg-[#0c111b] text-zinc-500": !workerAttested,
+                      })}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-medium">
+                        <span>3. Mint Noir ZK Compliance Proof</span>
+                        <span className="font-mono text-[10px]">
+                          {workerZkMinted ? "Minted" : workerAttested ? "Next" : "Pending Step 2"}
+                        </span>
+                      </div>
+                      {workerAttested && !workerZkMinted && (
+                        <>
+                          <p className="text-[11px] text-zinc-400">
+                            Proves 100% completion and zero unresolved high-severity flags without
+                            exposing client data on-chain.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => void handleGenerateZkProof()}
+                            className="w-full rounded-lg border border-emerald-500/50 bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors"
+                          >
+                            {busyAction === "zk" ? "Minting ZK Proof..." : "Mint Noir ZK Proof"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1259,11 +1392,25 @@ const TaskWorkspacePage = (): React.JSX.Element => {
               )}
 
               {isWorker && task.escrowContractId && task.status === "escrow_funded" && (
-                <EscrowActionButton
-                  label="4. Submit Verified Proof to Escrow"
-                  loading={busyAction === "complete"}
+                <button
+                  type="button"
+                  disabled={busyAction !== null || !workerAttested}
                   onClick={() => void handleCompleteMilestone()}
-                />
+                  className={clsx(
+                    "w-full rounded-lg py-2.5 text-xs font-semibold transition-colors disabled:opacity-50",
+                    {
+                      "bg-emerald-500 text-zinc-950 hover:bg-emerald-400": workerAttested,
+                      "border border-zinc-700 bg-zinc-900 text-zinc-400 cursor-not-allowed":
+                        !workerAttested,
+                    }
+                  )}
+                >
+                  {busyAction === "complete"
+                    ? "Submitting Proof..."
+                    : workerAttested
+                      ? "4. Submit Verified Proof to Escrow"
+                      : "4. Complete Step 2 Above to Submit"}
+                </button>
               )}
 
               {isCreator && task.escrowContractId && task.status === "in_review" && (
