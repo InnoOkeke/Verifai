@@ -63,16 +63,31 @@ const ensurePasskeyWalletReady = async (expectedContractId: string): Promise<voi
 };
 
 const pollSorobanTransaction = async (
-  server: rpc.Server,
+  rpcUrl: string,
   txHash: string
 ): Promise<void> => {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const res = await server.getTransaction(txHash);
-    if (res.status === rpc.Api.GetTransactionStatus.SUCCESS) {
-      return;
-    }
-    if (res.status === rpc.Api.GetTransactionStatus.FAILED) {
-      throw new Error(`Soroban transaction failed on-chain (${txHash.slice(0, 10)}...)`);
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const response = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getTransaction",
+        params: { hash: txHash },
+      }),
+    });
+    if (response.ok) {
+      const json = (await response.json().catch(() => ({}))) as {
+        result?: { status?: string };
+      };
+      const status = json.result?.status;
+      if (status === "SUCCESS") {
+        return;
+      }
+      if (status === "FAILED") {
+        throw new Error(`Soroban transaction failed on-chain (${txHash.slice(0, 10)}...)`);
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
@@ -139,7 +154,7 @@ const invokeEscrowContractWithPasskey = async (params: {
     throw new Error("Verifai gasless relayer is not configured");
   }
 
-  const { networkPassphrase, server } = getNetworkContext();
+  const { rpcUrl, networkPassphrase, server } = getNetworkContext();
 
   const hostFunc = xdr.HostFunction.hostFunctionTypeInvokeContract(
     new xdr.InvokeContractArgs({
@@ -195,12 +210,12 @@ const invokeEscrowContractWithPasskey = async (params: {
     );
   }
 
-  await pollSorobanTransaction(server, relayerResult.hash);
+  await pollSorobanTransaction(rpcUrl, relayerResult.hash);
   return { hash: relayerResult.hash };
 };
 
 const readLiveEscrowStructScVal = async (contractId: string): Promise<xdr.ScVal> => {
-  const { networkPassphrase, server } = getNetworkContext();
+  const { rpcUrl, networkPassphrase, server } = getNetworkContext();
   const readFunc = xdr.HostFunction.hostFunctionTypeInvokeContract(
     new xdr.InvokeContractArgs({
       contractAddress: Address.fromString(contractId).toScAddress(),

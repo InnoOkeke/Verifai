@@ -3,7 +3,6 @@ import {
   FeeBumpTransaction,
   Networks,
   TransactionBuilder,
-  rpc as StellarRpc,
   scValToNative,
 } from "@stellar/stellar-sdk";
 import { config } from "../config.js";
@@ -37,13 +36,27 @@ const getNetworkPassphrase = (): string => {
 async function verifySorobanUsdcTransfer(
   txHash: string
 ): Promise<{ verified: boolean; paidAmount: string; asset: string } | null> {
-  const rpcServer = new StellarRpc.Server(getSorobanRpcUrl());
-  const txRes = await rpcServer.getTransaction(txHash);
-  if (txRes.status !== StellarRpc.Api.GetTransactionStatus.SUCCESS) {
+  const rpcRes = await fetch(getSorobanRpcUrl(), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getTransaction",
+      params: { hash: txHash },
+    }),
+  });
+  if (!rpcRes.ok) {
+    return null;
+  }
+  const rpcJson = (await rpcRes.json().catch(() => ({}))) as {
+    result?: { status?: string; envelopeXdr?: string };
+  };
+  if (rpcJson.result?.status !== "SUCCESS" || !rpcJson.result.envelopeXdr) {
     return null;
   }
 
-  const parsed = TransactionBuilder.fromXDR(txRes.envelopeXdr, getNetworkPassphrase());
+  const parsed = TransactionBuilder.fromXDR(rpcJson.result.envelopeXdr, getNetworkPassphrase());
   const inner = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
   const minStroops = BigInt(Math.round(config.X402_PRICE_USDC * 10_000_000));
 
