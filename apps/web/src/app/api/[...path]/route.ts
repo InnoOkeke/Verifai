@@ -43,13 +43,17 @@ const proxyToUpstream = async (
   const method = request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
   const body = hasBody ? await request.arrayBuffer() : undefined;
+  const nonEmptyBody = body && body.byteLength > 0 ? body : undefined;
+  if (!nonEmptyBody) {
+    headers.delete("content-type");
+  }
 
   let upstreamRes: Response;
   try {
     upstreamRes = await fetch(upstreamUrl, {
       method,
       headers,
-      body: body && body.byteLength > 0 ? body : undefined,
+      body: nonEmptyBody,
       cache: "no-store",
       redirect: "manual",
     });

@@ -22,6 +22,23 @@ const app = Fastify({
 
 await app.register(cookie);
 
+app.addContentTypeParser(
+  "application/json",
+  { parseAs: "string" },
+  (_request, body, done) => {
+    const raw = typeof body === "string" ? body : body.toString("utf8");
+    if (raw.trim().length === 0) {
+      done(null, {});
+      return;
+    }
+    try {
+      done(null, JSON.parse(raw));
+    } catch (err) {
+      done(err instanceof Error ? err : new Error("Invalid JSON body"), undefined);
+    }
+  }
+);
+
 await app.register(cors, {
   origin: config.CORS_ORIGIN.split(",").map((s) => s.trim()),
   credentials: true,

@@ -41,9 +41,10 @@ export const apiFetch = async <T>(
 ): Promise<T> => {
   const baseUrl = getApiUrl();
   const storedToken = getStoredAuthToken();
-  const mergedHeaders: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  const mergedHeaders: Record<string, string> = {};
+  if (options.body !== undefined) {
+    mergedHeaders["Content-Type"] = "application/json";
+  }
   if (storedToken) {
     mergedHeaders.Authorization = `Bearer ${storedToken}`;
   }
