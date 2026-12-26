@@ -250,8 +250,8 @@ Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minute
 
 ### Step 1: Clone & Install
 ```bash
-git clone https://github.com/timgiftapp/verifai.git
-cd verifai
+git clone https://github.com/InnoOkeke/Verifai.git
+cd Verifai
 pnpm install
 ```
 
