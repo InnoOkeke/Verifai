@@ -206,7 +206,7 @@ const HomePage = (): React.JSX.Element => {
 
         <section id="stack" className="mt-20 rounded-2xl border border-zinc-800 bg-[#0c111b] p-8">
           <div className="text-xs font-semibold uppercase tracking-widest text-zinc-400 mb-6">
-            Powered by the Stellar &apos;26 Programmable Finance Stack
+            Powered by the Stellar Programmable Finance Stack
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-sm">
             <StackItem

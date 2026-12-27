@@ -52,7 +52,7 @@ Purpose-built operational SOPs, verification rubrics, and conditional escrow acr
 
 ---
 
-## 3. Stellar '26 Stack Integration
+## 3. Stellar Stack Integration
 
 Verifai was engineered for **Stellar Hacks: Full Orbit**, integrating live Soroban smart contracts and ecosystem primitives on Stellar Testnet using real RPC calls and verified Testnet transactions:
 
