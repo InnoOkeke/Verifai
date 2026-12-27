@@ -23,6 +23,15 @@ const resolveRelayerUrl = (): string => {
   return rawUrl;
 };
 
+const resolveIndexerUrl = (): string => {
+  const configured = process.env.NEXT_PUBLIC_SMART_ACCOUNT_INDEXER_URL?.trim();
+  const rawUrl = configured && configured.length > 0 ? configured : `${getApiUrl()}/v1/indexer`;
+  if (rawUrl.startsWith("/")) {
+    return new URL(rawUrl, window.location.origin).toString();
+  }
+  return rawUrl;
+};
+
 export const getSmartAccountKit = (): SmartAccountKit => {
   if (typeof window === "undefined") {
     throw new Error("SmartAccountKit can only be used in a browser environment");
@@ -35,21 +44,27 @@ export const getSmartAccountKit = (): SmartAccountKit => {
   const rpcUrl =
     process.env.NEXT_PUBLIC_STELLAR_RPC_URL ??
     (isMainnet ? "https://mainnet.sorobanrpc.com" : DEFAULT_TESTNET_RPC);
+  const horizonUrl =
+    process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ??
+    (isMainnet ? "https://horizon.stellar.org" : "https://horizon-testnet.stellar.org");
   const networkPassphrase = isMainnet ? Networks.PUBLIC : Networks.TESTNET;
   const accountWasmHash =
     process.env.NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH ?? DEFAULT_TESTNET_ACCOUNT_WASM;
   const webauthnVerifierAddress =
     process.env.NEXT_PUBLIC_WEBAUTHN_VERIFIER_ADDRESS ?? DEFAULT_TESTNET_WEBAUTHN_VERIFIER;
   const relayerUrl = resolveRelayerUrl();
+  const indexerUrl = resolveIndexerUrl();
 
   const config: SmartAccountConfig = {
     rpcUrl,
+    horizonUrl,
     networkPassphrase,
     accountWasmHash,
     acceptedWasmHashes: [accountWasmHash],
     acceptedBirthWasmHashes: [accountWasmHash],
     webauthnVerifierAddress,
     relayerUrl,
+    indexerUrl,
     rpName: "Verifai",
     storage: new IndexedDBStorage(),
   };
