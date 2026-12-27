@@ -140,6 +140,8 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   const [indexedEscrow, setIndexedEscrow] = useState<GetEscrowsFromIndexerResponse | null>(null);
   const [question, setQuestion] = useState<string>("");
   const [asking, setAsking] = useState<boolean>(false);
+  const [discrepancyFilter, setDiscrepancyFilter] = useState<"all" | "unresolved">("all");
+  const [checklistFilter, setChecklistFilter] = useState<"all" | "remaining">("all");
   const copilotEndRef = useRef<HTMLDivElement | null>(null);
   const [busyAction, setBusyAction] = useState<EscrowActionName | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -781,10 +783,20 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   const resolvedFlags = task.reconciliationSummary.discrepancies.filter(
     (item) => item.resolved
   ).length;
+  const unresolvedFlagsCount = totalFlags - resolvedFlags;
   const allFlagsResolved = totalFlags === 0 || resolvedFlags === totalFlags;
   const totalChecks = task.checklist.length;
   const completedChecks = task.checklist.filter((item) => item.completed).length;
+  const remainingChecksCount = totalChecks - completedChecks;
   const allChecksDone = totalChecks === 0 || completedChecks === totalChecks;
+  const visibleDiscrepancies =
+    discrepancyFilter === "unresolved"
+      ? task.reconciliationSummary.discrepancies.filter((item) => !item.resolved)
+      : task.reconciliationSummary.discrepancies;
+  const visibleChecklist =
+    checklistFilter === "remaining"
+      ? task.checklist.filter((item) => !item.completed)
+      : task.checklist;
   const workerAuditReady = allFlagsResolved && allChecksDone;
   const workerAttested = Boolean(task.reportHash);
   const workerZkMinted = Boolean(task.zkProof);
@@ -988,12 +1000,57 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
 
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-zinc-100">Detected Discrepancies</h2>
-              {task.reconciliationSummary.discrepancies.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-zinc-100">Detected Discrepancies</h2>
+                  {totalFlags > 0 && (
+                    <span
+                      className={clsx(
+                        "rounded-full border px-2 py-0.5 text-[10px] font-mono font-medium",
+                        {
+                          "border-emerald-500/40 bg-emerald-500/10 text-emerald-300": allFlagsResolved,
+                          "border-amber-500/40 bg-amber-500/10 text-amber-300": !allFlagsResolved,
+                        }
+                      )}
+                    >
+                      {resolvedFlags}/{totalFlags} resolved
+                    </span>
+                  )}
+                </div>
+                {totalFlags > 0 && (
+                  <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-[#070a0f] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setDiscrepancyFilter("all")}
+                      className={clsx("rounded-md px-2.5 py-1 font-medium transition", {
+                        "bg-zinc-800 text-zinc-100": discrepancyFilter === "all",
+                        "text-zinc-400 hover:text-zinc-200": discrepancyFilter !== "all",
+                      })}
+                    >
+                      All ({totalFlags})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscrepancyFilter("unresolved")}
+                      className={clsx("rounded-md px-2.5 py-1 font-medium transition", {
+                        "bg-zinc-800 text-zinc-100": discrepancyFilter === "unresolved",
+                        "text-zinc-400 hover:text-zinc-200": discrepancyFilter !== "unresolved",
+                      })}
+                    >
+                      Unresolved ({unresolvedFlagsCount})
+                    </button>
+                  </div>
+                )}
+              </div>
+              {totalFlags === 0 ? (
                 <p className="text-xs text-zinc-400">Zero discrepancies detected.</p>
+              ) : visibleDiscrepancies.length === 0 ? (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs text-emerald-300">
+                  All {totalFlags} discrepancies have been resolved.
+                </div>
               ) : (
-                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                  {task.reconciliationSummary.discrepancies.map((disc) => (
+                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1.5">
+                  {visibleDiscrepancies.map((disc) => (
                     <div
                       key={disc.id}
                       className={clsx("rounded-lg border p-3 text-xs", {
@@ -1002,14 +1059,22 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                       })}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="inline-flex items-center gap-1 font-semibold uppercase text-[10px] text-amber-300">
+                        <span
+                          className={clsx(
+                            "inline-flex items-center gap-1 font-semibold uppercase text-[10px]",
+                            {
+                              "text-emerald-300": disc.resolved,
+                              "text-amber-300": !disc.resolved,
+                            }
+                          )}
+                        >
                           <AlertTriangle className="h-3 w-3" /> {disc.type.replace(/_/g, " ")}
                         </span>
                         {isWorker && (
                           <button
                             type="button"
                             onClick={() => void handleResolveDiscrepancy(disc.id, !disc.resolved)}
-                            className="text-[11px] text-emerald-400 hover:underline"
+                            className="text-[11px] font-medium text-emerald-400 hover:underline"
                           >
                             {disc.resolved ? "Resolved ✓" : "Mark Resolved"}
                           </button>
@@ -1023,43 +1088,93 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
 
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-zinc-100">Acceptance Checklist</h2>
-                {!isWorker && (
-                  <span className="text-[10px] font-medium uppercase text-zinc-500">
-                    Read-Only
-                  </span>
-                )}
-              </div>
-              <div className="space-y-2">
-                {task.checklist.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!isWorker}
-                    onClick={() => {
-                      if (isWorker) void handleToggleChecklist(item.id);
-                    }}
-                    className={clsx("w-full flex items-start gap-2.5 text-left text-[13px] text-zinc-200", {
-                      "hover:text-white cursor-pointer": isWorker,
-                      "cursor-default opacity-90": !isWorker,
-                    })}
-                  >
-                    {item.completed ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="h-4 w-4 text-zinc-500 shrink-0 mt-0.5" />
-                    )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-zinc-100">Acceptance Checklist</h2>
+                  {totalChecks > 0 && (
                     <span
-                      className={clsx({
-                        "line-through text-zinc-500": item.completed,
+                      className={clsx(
+                        "rounded-full border px-2 py-0.5 text-[10px] font-mono font-medium",
+                        {
+                          "border-emerald-500/40 bg-emerald-500/10 text-emerald-300": allChecksDone,
+                          "border-zinc-700 bg-zinc-800/80 text-zinc-300": !allChecksDone,
+                        }
+                      )}
+                    >
+                      {completedChecks}/{totalChecks} done
+                    </span>
+                  )}
+                  {!isWorker && (
+                    <span className="text-[10px] font-medium uppercase text-zinc-500">
+                      Read-Only
+                    </span>
+                  )}
+                </div>
+                {totalChecks > 0 && (
+                  <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-[#070a0f] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setChecklistFilter("all")}
+                      className={clsx("rounded-md px-2.5 py-1 font-medium transition", {
+                        "bg-zinc-800 text-zinc-100": checklistFilter === "all",
+                        "text-zinc-400 hover:text-zinc-200": checklistFilter !== "all",
                       })}
                     >
-                      {item.label}
-                    </span>
-                  </button>
-                ))}
+                      All ({totalChecks})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChecklistFilter("remaining")}
+                      className={clsx("rounded-md px-2.5 py-1 font-medium transition", {
+                        "bg-zinc-800 text-zinc-100": checklistFilter === "remaining",
+                        "text-zinc-400 hover:text-zinc-200": checklistFilter !== "remaining",
+                      })}
+                    >
+                      Remaining ({remainingChecksCount})
+                    </button>
+                  </div>
+                )}
               </div>
+              {visibleChecklist.length === 0 ? (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs text-emerald-300">
+                  All {totalChecks} acceptance criteria completed.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1.5">
+                  {visibleChecklist.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      disabled={!isWorker}
+                      onClick={() => {
+                        if (isWorker) void handleToggleChecklist(item.id);
+                      }}
+                      className={clsx(
+                        "w-full flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition",
+                        {
+                          "border-emerald-500/20 bg-emerald-500/5 text-zinc-400": item.completed,
+                          "border-zinc-800 bg-[#070a0f] text-zinc-200": !item.completed,
+                          "hover:border-zinc-700 hover:text-white cursor-pointer": isWorker,
+                          "cursor-default opacity-90": !isWorker,
+                        }
+                      )}
+                    >
+                      {item.completed ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="h-4 w-4 text-zinc-500 shrink-0 mt-0.5" />
+                      )}
+                      <span
+                        className={clsx("leading-snug", {
+                          "line-through text-zinc-500": item.completed,
+                        })}
+                      >
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
