@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import clsx from "clsx";
@@ -140,6 +140,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
   const [indexedEscrow, setIndexedEscrow] = useState<GetEscrowsFromIndexerResponse | null>(null);
   const [question, setQuestion] = useState<string>("");
   const [asking, setAsking] = useState<boolean>(false);
+  const copilotEndRef = useRef<HTMLDivElement | null>(null);
   const [busyAction, setBusyAction] = useState<EscrowActionName | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -235,24 +236,52 @@ const TaskWorkspacePage = (): React.JSX.Element => {
 
   const handleAskCopilot = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
-    if (!question.trim() || !detail) return;
+    if (!question.trim() || !detail || asking) return;
     setError(null);
     setAsking(true);
     const trimmedQuestion = question.trim();
+    const optimisticId = `optimistic-${Date.now()}`;
+    const optimisticMessage: CopilotMessage = {
+      id: optimisticId,
+      taskId,
+      sender: "worker",
+      content: trimmedQuestion,
+      createdAt: new Date().toISOString(),
+    };
+
     setQuestion("");
+    setDetail((prev) =>
+      prev ? { ...prev, messages: [...prev.messages, optimisticMessage] } : prev
+    );
 
     try {
-      await apiFetch<{ message: CopilotMessage }>(`/v1/tasks/${taskId}/copilot`, {
+      const res = await apiFetch<{ message?: CopilotMessage }>(`/v1/tasks/${taskId}/copilot`, {
         method: "POST",
         body: JSON.stringify({ question: trimmedQuestion }),
       });
+      if (res.message) {
+        const replyMsg = res.message;
+        setDetail((prev) =>
+          prev ? { ...prev, messages: [...prev.messages, replyMsg] } : prev
+        );
+      }
       await loadWorkspaceData();
     } catch (err) {
+      setDetail((prev) =>
+        prev
+          ? { ...prev, messages: prev.messages.filter((m) => m.id !== optimisticId) }
+          : prev
+      );
+      setQuestion(trimmedQuestion);
       setError(err instanceof Error ? err.message : "Copilot request failed");
     } finally {
       setAsking(false);
     }
   };
+
+  useEffect(() => {
+    copilotEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [detail?.messages.length, asking]);
 
   const handleVerifyX402 = async (): Promise<void> => {
     const activeSmartAccount = user?.smartAccountId;
@@ -1065,7 +1094,7 @@ const TaskWorkspacePage = (): React.JSX.Element => {
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-              {messages.length === 0 ? (
+              {messages.length === 0 && !asking ? (
                 <div className="text-xs text-zinc-500 space-y-2">
                   <p>Ask the AI Copilot to explain any discrepancy or guide your audit:</p>
                   <p className="italic text-zinc-400">
@@ -1073,22 +1102,31 @@ const TaskWorkspacePage = (): React.JSX.Element => {
                   </p>
                 </div>
               ) : (
-                messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={clsx(
-                      "rounded-lg p-3.5 text-[13px] leading-relaxed whitespace-pre-wrap",
-                      {
-                        "bg-zinc-800 text-zinc-100 ml-6": msg.sender === "worker",
-                        "bg-zinc-950 border border-zinc-800 text-zinc-200 mr-6":
-                          msg.sender === "copilot",
-                      }
-                    )}
-                  >
-                    {msg.content}
-                  </div>
-                ))
+                <>
+                  {messages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={clsx(
+                        "rounded-lg p-3.5 text-[13px] leading-relaxed whitespace-pre-wrap",
+                        {
+                          "bg-zinc-800 text-zinc-100 ml-6": msg.sender === "worker",
+                          "bg-zinc-950 border border-zinc-800 text-zinc-200 mr-6":
+                            msg.sender === "copilot",
+                        }
+                      )}
+                    >
+                      {msg.content}
+                    </div>
+                  ))}
+                  {asking && (
+                    <div className="rounded-lg p-3.5 text-[13px] bg-zinc-950 border border-zinc-800 text-zinc-400 mr-6 inline-flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" />
+                      <span>AI Copilot is analyzing work order records...</span>
+                    </div>
+                  )}
+                </>
               )}
+              <div ref={copilotEndRef} />
 
               {task.reportMarkdown && (
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs space-y-2">
