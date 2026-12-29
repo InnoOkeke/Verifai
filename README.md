@@ -12,7 +12,7 @@
     <a href="#7-verified-live-on-chain-testnet-proof"><strong>Live On-Chain Proof</strong></a> &middot;
     <a href="https://verifai-task.vercel.app/api/health"><strong>Live API Health</strong></a> &middot;
     <a href="#8-judge-quick-start-live-app"><strong>Judge Walkthrough</strong></a> &middot;
-    <a href="#9-run-locally"><strong>Run Locally</strong></a>
+    <a href="#9-how-to-run"><strong>How to Run</strong></a>
   </p>
 </div>
 
@@ -31,6 +31,14 @@ Verifai combines **vertical AI Copilots** with **Stellar's programmable financia
 - **The AI provides the domain expertise:** Businesses define their exact scope, SOPs, deliverable format, turnaround SLA, and pass/fail acceptance criteria. Verifai injects those rules alongside deterministic variance analysis into a specialist AI Copilot so an ordinary operator can execute work to expert standard.
 - **Programmable Stellar escrow enforces payment:** Funds (`USDC` or `EURC`) lock in non-custodial **Trustless Work** Soroban escrow contracts and release in ~5 seconds only when acceptance criteria are met and cryptographically proven.
 - **Zero crypto friction:** Both Business operators and Workers onboard with **1-Click Passkey Smart Accounts** (Face ID / Touch ID / Windows Hello) with zero passwords, zero seed phrases, zero browser wallet extensions, and zero XLM gas fees.
+
+### Who It's For
+Verifai is built for both sides of high-stakes B2B back-office operations:
+1. **B2B Operations, Finance, Legal & Compliance Teams (Businesses):**
+   - Companies handling recurring or spiky structured audits—insurance claims teams, healthcare revenue-cycle teams, accounting/tax firms, HR/benefits admins, immigration paralegal teams, M&A diligence teams, and freight/customs teams—who need expert-grade verification fast without hiring full-time specialists or exposing sensitive documents in unstructured freelancer chats.
+   - **CFOs & Corporate Treasury Teams** who want air-gapped per-operator Passkey Smart Accounts funded with exact work-order budgets (`USDC`/`EURC`, bridged from existing EVM treasuries via Circle CCTP v2, earning Blend v2.1 yield while idle) and verifiable post-settlement document destruction.
+2. **Global Operators & Remote Workers (Workers):**
+   - Detail-oriented generalists, analysts, and emerging-market remote workers who lack expensive vertical certifications or local banking rails, yet want to earn high-value `USDC`/`EURC` bounties by executing structured specialist audits guided step-by-step by Verifai's vertical AI Copilots—with guaranteed on-chain escrow protection and instant ~5-second payouts directly to a gasless Passkey Smart Account.
 
 ---
 
@@ -59,7 +67,7 @@ Verifai was engineered for **Stellar Hacks: Full Orbit**, integrating live Sorob
 | Primitive | How Verifai Uses It | Live Testnet Endpoint / Contract |
 | :--- | :--- | :--- |
 | **Trustless Work Single-Release Escrow** | Non-custodial Soroban escrow separating Business (`approver` / `releaseSigner`), Worker (`serviceProvider` / `receiver`), Platform, and Dispute Resolver roles across **USDC and EURC**. | Deployer: `CDHBR6AFWLSLZGAQSXGYRBUEMZHV4AYHH7EAXVOU5VKOV3P5LSERR37D` |
-| **Stellar Smart Account Kit + OpenZeppelin v0.8** | 1-click WebAuthn Passkey onboarding deploying gasless Soroban Smart Accounts (`C...`) for both Businesses and Workers. Signs Soroban `SorobanAuthorizationEntry` calls directly via `kit.signAuthEntry`. | WASM Hash: `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`<br/>WebAuthn Verifier: `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
+| **Stellar Smart Account Kit + OpenZeppelin v0.8** | 1-click WebAuthn Passkey onboarding deploying gasless Soroban Smart Accounts (`C...`) for both Businesses and Workers. Signs Soroban `SorobanAuthorizationEntry` calls directly via `kit.signAuthEntry`, backed by a built-in Schema-2 Smart Account indexer (`GET /v1/indexer/api/lookup/:credentialIdHex`) for cross-device Passkey login. | WASM Hash: `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`<br/>WebAuthn Verifier: `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F` |
 | **Self-Hosted Gasless Soroban Relayer** | Dedicated backend relayer (`POST /v1/relayer`) with serialized transaction queuing, automatic Testnet Friendbot recovery, and 100% XLM fee sponsorship for Passkey deployments and escrow actions. | Sponsor: `GAGVHCV6OKITNZ3BGW4IZSFDGJS3OH4CN4MLLJ7XIDUK57L7KCT3KKRE` |
 | **HTTP `402` (`x402`) Micro-Payments** | Gates verified AI audit report generation behind an HTTP `402 Payment Required` challenge settled via 1-click Passkey Soroban USDC SAC transfer (`0.10 USDC`) verified on-chain. | USDC SAC: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
 | **Reflector SEP-40 Price Oracles** | Live Soroban RPC simulations fetching on-chain FX (`EUR`, `GBP`, `CAD`, `BRL`) and crypto (`USDC`, `XLM`) prices to normalize multi-currency discrepancies and compute each Smart Account's combined live **USD balance** (`USDC + EURC`). | FX Oracle: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`<br/>Crypto Oracle: `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` |
@@ -176,7 +184,7 @@ Verifai is built with zero-trust backend enforcement so sensitive client files (
 - **Automatic Destruction on Settlement:** When escrow transitions to `completed` or `resolved`, `purgeTaskDocuments()` permanently deletes all encrypted blobs from Vercel Blob (`del()`), wipes raw `invoiceData` and `ledgerData` from PostgreSQL, stamps `documentsPurgedAt`, and responds with `410 Gone` to future download requests. Only the original file `SHA-256` fingerprints, signed audit report hash, and **salted compliance attestation** remain as verifiable compliance evidence.
 
 ### Infrastructure & API Hardening
-- **Hidden Origin Architecture:** All browser traffic routes through Next.js server-side proxy handlers (`/api/*`) to the API origin over TLS using an encrypted server-only `X-Verifai-Proxy-Secret` header. Direct requests to the backend origin without the secret receive `403 Forbidden`.
+- **Hidden Origin Architecture (Production):** In production, all browser traffic routes through Next.js server-side proxy handlers (`/api/*` via `apps/web/src/app/api/[...path]/route.ts`) to the API origin over TLS, attaching a server-only `X-Verifai-Proxy-Secret` header enforced at the production reverse-proxy / ingress layer (direct unauthenticated origin requests receive `403 Forbidden`). In local development, the frontend talks directly to Fastify on `http://localhost:4200`.
 - **Zero Raw Data On-Chain:** Neither source files nor PII/PHI ever touch the Stellar ledger.
 - **Session & Rate-Limit Protection:** Cryptographically random session tokens stored hashed (`SHA-256`) in PostgreSQL, `HttpOnly` + `Secure` + `SameSite` cookies alongside `Authorization: Bearer` support, and per-route Fastify rate limiting (including `30 req/min` protection on the gasless Soroban relayer).
 
@@ -239,9 +247,10 @@ Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minute
 3. **Publish a B2B Work Order:**
    - Click **+ New Work Order** -> choose a vertical (or **Custom Workflow**), enter your scope/rules, deliverable format, SLA, and bounty.
    - Step 2: drop a PDF/Excel/CSV file (or toggle **Auto-Compare 2 Datasets**), customize the **Escrow Release Criteria**, and click **Publish Work Order**.
-   - Click **Deposit Funds** in the Business Console to view your Smart Account address (`C...`) and live on-chain `USDC` / `EURC` balances.
+   - Click **Deposit Funds** in the Business Console to view your Smart Account address (`C...`), live on-chain `USDC` / `EURC` balances, and fund it with free Testnet `USDC` / `EURC` via the linked **Circle Testnet USDC / EURC Faucet** (`https://faucet.circle.com`) or the built-in **Bridge (CCTP)** tab.
 4. **Test Worker Isolation & Execution:**
    - Open an Incognito window -> `/login` -> create a **Worker** account with a second email & Passkey.
+   - *(Tip for Step 5)* Click **Smart Account** in the Worker Console to copy the Worker's `C...` address and request free Testnet `USDC` from the linked **Circle Testnet Faucet** (needed for the `0.10 USDC` HTTP `402` AI verification payment).
    - Observe the dedicated **Worker Console** (no task-creation buttons) -> open the published work order and notice **Confidential B2B Preview Mode** (raw records & vault files locked until claimed).
    - Click **Accept & Claim Work Order** -> raw data, Encrypted Source Vault decryption, and the domain **AI Copilot** unlock immediately.
 5. **Run the Full On-Chain Escrow Flow:**
@@ -251,11 +260,13 @@ Judges can evaluate the full live deployment on **Stellar Testnet** in ~2 minute
 
 ---
 
-## 9. Run Locally
+## 9. How to Run
+
+> See also [AGENTS.md](./AGENTS.md) for a concise machine-readable runbook covering architecture, commands, and verification checks.
 
 ### Prerequisites
 - **Node.js** `20+` (Node `22` recommended)
-- **pnpm** `10+`
+- **pnpm** `9+` (`pnpm 10` recommended)
 - A **PostgreSQL** database (e.g., [Neon](https://neon.tech) free tier)
 - A **Trustless Work** Testnet API key ([docs.trustlesswork.com](https://docs.trustlesswork.com))
 - An **OpenAI-compatible LLM API key** for the AI Copilot
@@ -269,21 +280,48 @@ pnpm install
 ```
 
 ### Step 2: Configure Environment Variables
-Copy `.env.example` into two files:
-- `apps/api/.env` (backend secrets: `DATABASE_URL`, `AUTH_SECRET`, `TRUSTLESS_WORK_API_KEY`, `RELAYER_SECRET_KEY`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, Stellar addresses, and optional `BLOB_READ_WRITE_TOKEN` + `VAULT_ENCRYPTION_KEY`)
-- `apps/web/.env.local`:
-  ```env
-  NEXT_PUBLIC_API_URL=http://localhost:4200
-  NEXT_PUBLIC_STELLAR_NETWORK=testnet
-  NEXT_PUBLIC_STELLAR_HORIZON_URL=https://horizon-testnet.stellar.org
-  NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
-  NEXT_PUBLIC_API_KEY=your-trustless-work-api-key
-  NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH=c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1
-  NEXT_PUBLIC_WEBAUTHN_VERIFIER_ADDRESS=CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F
-  NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL=http://localhost:4200/v1/relayer
-  ```
+Use [`.env.example`](./.env.example) as a template (never commit secrets) and create two local env files:
 
-> **Tip for `RELAYER_SECRET_KEY` on Testnet:** Generate any Stellar Testnet keypair (`Keypair.random()`). Verifai's relayer automatically funds it via Stellar Testnet Friendbot if needed.
+#### A. Backend API (`apps/api/.env`)
+Validated on boot by `apps/api/src/config.ts`:
+
+| Variable | Required | Example / Testnet Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `DATABASE_URL` | Yes | `postgresql://...` | PostgreSQL connection string (Neon or local Postgres) |
+| `AUTH_SECRET` | Yes | 64-char random hex | Session token signing & fallback vault key derivation (`>=32` chars) |
+| `CORS_ORIGIN` | Yes | `http://localhost:3000` | Comma-separated allowed frontend origins |
+| `STELLAR_NETWORK` | Yes | `testnet` | `testnet` or `mainnet` |
+| `STELLAR_HORIZON_URL` | Yes | `https://horizon-testnet.stellar.org` | Horizon endpoint |
+| `STELLAR_RPC_URL` | No | `https://soroban-testnet.stellar.org` | Soroban RPC endpoint |
+| `STELLAR_USDC_ISSUER` | Yes | `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` | Circle Testnet USDC issuer |
+| `STELLAR_USDC_SAC` | Yes | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` | Testnet USDC Soroban Asset Contract |
+| `TRUSTLESS_WORK_API_URL` | Yes | `https://dev.api.trustlesswork.com` | Trustless Work API base URL |
+| `TRUSTLESS_WORK_API_KEY` | Yes | `your-trustless-work-api-key` | Trustless Work API key |
+| `VERIFAI_PLATFORM_ADDRESS` | Yes | `G...` (56-char public key) | Platform fee recipient address |
+| `VERIFAI_DISPUTE_RESOLVER_ADDRESS` | Yes | `G...` (56-char public key) | Escrow dispute resolver address |
+| `X402_RECEIVER_ADDRESS` | Yes | `G...` (56-char public key) | HTTP `402` audit fee recipient address |
+| `LLM_BASE_URL` | Yes | `https://api.openai.com/v1` | OpenAI-compatible chat completions base URL |
+| `LLM_API_KEY` | Yes | `your-llm-api-key` | LLM API key |
+| `LLM_MODEL` | Yes | `gpt-4o-mini` | Model identifier |
+| `RELAYER_SECRET_KEY` | Recommended | `S...` (56-char secret key) | Gasless Soroban relayer sponsor (auto-funded via Testnet Friendbot) |
+| `BLOB_READ_WRITE_TOKEN` | Optional | `vercel_blob_rw_...` | Enables Private Vercel Blob encrypted document storage |
+| `VAULT_ENCRYPTION_KEY` | Optional | 64-char hex (256-bit) | AES-256-GCM vault key (defaults to SHA-256 of `AUTH_SECRET`) |
+
+#### B. Frontend Web App (`apps/web/.env.local`)
+```env
+NEXT_PUBLIC_API_URL=http://localhost:4200
+NEXT_PUBLIC_STELLAR_NETWORK=testnet
+NEXT_PUBLIC_STELLAR_HORIZON_URL=https://horizon-testnet.stellar.org
+NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
+NEXT_PUBLIC_API_KEY=your-trustless-work-api-key
+NEXT_PUBLIC_SMART_ACCOUNT_WASM_HASH=c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1
+NEXT_PUBLIC_WEBAUTHN_VERIFIER_ADDRESS=CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F
+NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL=http://localhost:4200/v1/relayer
+NEXT_PUBLIC_SMART_ACCOUNT_INDEXER_URL=http://localhost:4200/v1/indexer
+```
+> **Production Proxy Mode (Optional):** When deploying behind the Next.js same-origin proxy (`NEXT_PUBLIC_API_URL=/api`), also set `VERIFAI_API_UPSTREAM` (the backend base URL) and optionally `VERIFAI_PROXY_SECRET` on the web host.
+
+> **Tip for `RELAYER_SECRET_KEY` on Testnet:** Generate any Stellar Testnet keypair (`Keypair.random()`). Verifai's relayer automatically funds it via Stellar Testnet Friendbot on first use.
 
 ### Step 3: Push Database Schema & Build
 ```bash
@@ -301,6 +339,7 @@ pnpm dev:api
 # Terminal 2: Next.js Web App (http://localhost:3000)
 pnpm dev:web
 ```
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### Step 5: Verify Live Endpoints
 ```bash
@@ -335,7 +374,7 @@ verifai/
 │   │   │   │   ├── vault.ts        # AES-256-GCM encryption, PDF/Excel parser, Blob vault & auto-purge
 │   │   │   │   ├── verticals.ts    # 8 enterprise B2B verticals + Custom Workflow definitions
 │   │   │   │   └── zkCompliance.ts # Salted SHA-256 compliance commitment & HMAC verifier
-│   │   │   └── routes/             # auth, tasks, copilot, escrow, integrations, relayer
+│   │   │   └── routes/             # auth, tasks, copilot, escrow, integrations, relayer, indexer
 │   │   └── Dockerfile
 │   └── web/                        # Next.js 15 App Router + Tailwind CSS Frontend
 │       └── src/
@@ -343,9 +382,10 @@ verifai/
 │           │   ├── page.tsx        # Landing page & 8-vertical bento showcase
 │           │   ├── login/          # 1-Click Passkey Sign-In & Email + Passkey onboarding
 │           │   ├── tasks/          # Separate Business & Worker consoles + Task workspace
-│           │   └── api/            # Server-side encrypted origin proxy routes
+│           │   └── api/            # Server-side origin proxy routes (/api/*)
 │           ├── components/         # CreateWorkOrderModal, VerticalFilterMenu, StellarTreasuryPanel, Logo
-│           └── lib/                # smartAccount, smartAccountEscrow (Passkey Soroban signer), api
+│           └── lib/                # smartAccount, smartAccountEscrow, evmCctp, stellarWallet, api
+├── AGENTS.md                       # Concise runbook & architecture guide for agents/judges
 └── .env.example
 ```
 
@@ -357,6 +397,7 @@ verifai/
 - **Compliance Attestations (Off-Chain Commitment + On-Chain Hash Anchor):** Compliance attestations enforce 100% checklist completion and zero unresolved discrepancies, sealing a salted `SHA-256` hiding commitment and `HMAC-SHA256` integrity signature off-chain while anchoring the commitment / audit report hash on-chain in Trustless Work milestone evidence.
 - **Blend v2.1 Testnet Reserve Asset:** Blend's official `TestnetV2` pool (`CCEBVD...4HGF`) lists native `XLM` and Blend's mock Testnet USDC rather than Circle's Testnet `USDC`/`EURC` SAC contracts. Accordingly, Testnet Blend Supply/Withdraw defaults to native `XLM` (funded gaslessly with 50 Testnet XLM via our Relayer), while Mainnet Blend v2 pools natively support Circle `USDC` and `EURC`.
 - **Hosted Relayer & AI Model Configuration:** Gas sponsorship relies on the self-hosted Testnet relayer (`POST /v1/relayer`) with per-minute rate limiting, and AI Copilot synthesis connects to an OpenAI-compatible LLM endpoint configured server-side alongside deterministic variance calculations.
+- **Scanned / Image-Only PDFs (No OCR):** Text-layer PDFs, Excel workbooks (`.xlsx`/`.xls`), CSV, and JSON files are parsed into structured records for deterministic reconciliation. Scanned image-only PDFs and images are encrypted and stored in the private vault, but are not OCR'd (a metadata placeholder is passed to the AI Copilot while the worker downloads the decrypted source file).
 
 ---
 
